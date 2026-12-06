@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>WORLD CAPITAL — 부루마불</title>
-<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/style.css?v=13">
 </head>
 <body>
 <header class="topbar">
   <div class="brand"><span class="brand-mark">🌐</span><div><b>WORLD CAPITAL</b><small>10인 온라인 부동산 보드게임</small></div></div>
-  <div class="top-actions"><span id="roomLabel" class="room-label">공개 대기실</span><span id="connection" class="connection">연결 중</span></div>
+  <div class="top-actions"><button class="snd-toggle icon-btn" title="효과음 켜기/끄기">🔊</button><span id="roomLabel" class="room-label">공개 대기실</span><span id="connection" class="connection">연결 중</span></div>
 </header>
 <main>
   <section id="joinScreen" class="join-screen">
@@ -17,7 +17,7 @@
       <h1>세계를 사고,<br><em>자산을 키워라.</em></h1>
       <p>최대 10명의 플레이어가 도시를 소유하고 투자하는 온라인 보드게임</p>
       <div class="join-form"><input id="nickname" maxlength="12" placeholder="닉네임 입력" value="플레이어"><button id="joinBtn" class="primary">빠른 참가</button></div>
-      <div class="join-note">공개 방 중 빈자리가 있는 곳에 자동 참가합니다.</div>
+      <div class="join-note">공개 방 중 빈자리가 있는 곳에 자동 참가합니다. 📱 휴대폰은 가로 모드를 권장합니다.</div>
       <div class="room-create">
         <h3>새 게임방 만들기</h3>
         <input id="roomTitle" maxlength="24" placeholder="방 이름 (예: 친구들과 한판)">
@@ -36,11 +36,11 @@
     <div class="lobby-card"><div><span class="muted">방 코드</span><b id="lobbyRoom">------</b></div><div><span class="muted">참가 인원</span><b id="lobbyCount">0 / 10</b></div>
       <div><span class="muted">공개 설정</span><b id="lobbyVisibility">공개</b></div></div>
     <div id="lobbyPlayers" class="lobby-players"></div>
-    <p class="muted small">최소 2명부터 시작할 수 있습니다. 방장은 첫 번째 참가자이며, 비공개 방은 코드와 비밀번호가 있어야 입장할 수 있습니다.</p>
+    <p class="muted small">최소 2명부터 시작할 수 있습니다. 방장(👑)은 대기실에서 다른 참가자를 강퇴할 수 있습니다. 비공개 방은 코드와 비밀번호가 있어야 입장할 수 있습니다.</p>
   </section>
 
   <section id="gameScreen" class="game-screen hidden">
-    <div class="game-heading"><div><div class="eyebrow">WORLD CAPITAL · LIVE MATCH</div><h2>세계 도시 투자전</h2></div><div class="turn-pill" id="turnPill">대기 중</div></div>
+    <div id="rotateHint" class="rotate-hint"><span>📱 휴대폰은 <b>가로 모드</b>로 돌리면 보드가 훨씬 크게 보여요.</span><button id="rotateHintClose" class="icon-btn" aria-label="닫기">✕</button></div>
     <div class="game-layout">
       <section class="board-wrap">
         <div class="board" id="board">
@@ -48,40 +48,74 @@
             <div class="center-orbit">✈　🌍　🚢</div><div class="center-title">WORLD<br><em>CAPITAL</em></div>
             <div class="center-sub">부동산 · 경제 · 투자</div>
             <div class="center-status" id="centerStatus">플레이어 입장을 기다리는 중</div>
-            <div class="dice-display" id="diceDisplay">⚄　⚄</div>
+            <div class="dice-display" id="diceDisplay">
+              <div class="dice-who" id="diceWho"></div>
+              <div class="dice-faces"><div class="die" id="die1"></div><div class="die" id="die2"></div></div>
+              <div class="dice-info" id="diceInfo">주사위를 굴려 보세요</div>
+            </div>
             <div class="board-actions"><button id="rollBtn" class="primary">주사위 굴리기</button><button id="buyBtn" disabled>도시 구매</button><button id="endBtn" disabled>턴 종료</button></div>
             <div id="turnTimer" class="turn-timer"></div>
+            <div id="travelBanner" class="travel-banner hidden">
+              <div id="travelBannerMsg" class="tb-msg"></div>
+              <div class="tb-actions"><button id="travelConfirmBtn" class="primary" disabled>이동 확정</button><button id="travelListBtn">목록에서 선택</button></div>
+            </div>
             <div class="center-hint">칸을 클릭하면 소유자·통행료·건설비를 볼 수 있어요</div>
           </div>
+          <div class="pawns" id="pawns"></div>
         </div>
       </section>
-      <aside class="side-column">
-        <section class="panel"><div class="panel-title">플레이어 현황 <span id="playerCount">0/10</span></div><div id="players" class="players-list"></div></section>
-        <section class="panel build-panel"><div class="panel-title">🏗️ 내 도시 건설</div><p class="panel-hint">출발지를 한 바퀴 돌아 후반전이 된 뒤, 내 차례에 주사위를 굴리면 보유한 도시에 별장 → 빌딩 → 호텔 순서로 건설할 수 있습니다.</p><select id="buildCitySelect"></select><div id="buildInfo" class="build-info">건설할 도시를 선택하세요.</div><button id="buildBtn" class="build-button" disabled>건물 건설</button></section>
-        <section id="debtPanel" class="panel debt-panel hidden"><div class="panel-title"><span id="sellTitle">⚠️ 자산 정리</span><span></span></div><p id="debtInfo" class="panel-hint"></p><div id="debtAssets" class="debt-assets"></div></section>
-        <section class="panel stock-panel"><div class="panel-title"><span>📈 주식 · 📰 뉴스</span><span class="live-dot">상시 거래</span></div><div id="newsBanner" class="news-banner"></div><p class="panel-hint">자기 차례가 아니어도 언제든 거래할 수 있습니다.</p><div id="stockList" class="stock-list"></div><div class="trade-row"><select id="stockSelect"></select><input id="stockQty" type="number" min="1" max="1000" value="1"><button id="buyStock" class="buy-small">매수</button><button id="sellStock" class="sell-small">매도</button></div></section>
-        <section class="panel"><div class="panel-title">게임 기록</div><div id="gameLog" class="game-log"></div></section>
+      <aside class="side">
+        <div class="side-head">
+          <div class="turn-pill" id="turnPill">대기 중</div>
+          <span class="side-head-spacer"></span>
+          <button id="rulesBtn" class="icon-btn txt">📜 규칙</button>
+          <button class="snd-toggle icon-btn" title="효과음 켜기/끄기">🔊</button>
+        </div>
+        <div class="side-cols">
+          <div class="col">
+            <section class="panel"><div class="panel-title">플레이어 현황 <span id="playerCount">0/10</span></div><div id="players" class="players-list"></div></section>
+            <section class="panel stock-panel"><div class="panel-title"><span>📈 주식 · 📰 뉴스</span><span class="live-dot">상시 거래</span></div><div id="newsBanner" class="news-banner"></div><div id="stockList" class="stock-list"></div>
+              <div class="trade-row"><select id="stockSelect"></select><input id="stockQty" type="number" min="1" max="1000" value="1" inputmode="numeric"><button id="buyStock" class="buy-small">매수</button><button id="sellStock" class="sell-small">매도</button></div>
+              <div class="trade-quick"><button id="qtyHeld" class="chip">보유 전량</button><button id="qtyMax" class="chip">최대 매수</button><button id="qty10" class="chip">10주</button></div>
+              <div id="tradeInfo" class="trade-info"></div></section>
+            <section class="panel holdings-panel"><div class="panel-title"><span>💼 내 보유 주식</span><span id="holdTotalTag"></span></div><div id="holdSummary" class="hold-summary"></div><div id="holdList" class="hold-list"></div></section>
+          </div>
+          <div class="col">
+            <section class="panel log-panel"><div class="panel-title"><span>📋 게임 기록</span><span>최근 60개</span></div><div id="gameLog" class="game-log"></div></section>
+            <section class="panel build-panel"><div class="panel-title">🏗️ 건물 건설</div><p class="panel-hint">후반전에 내 말이 서 있는 <b>내 도시</b>에서만 별장 → 빌딩 → 호텔 순서로 건설할 수 있습니다.</p><div id="buildInfo" class="build-info">건설 정보를 불러오는 중…</div><button id="buildBtn" class="build-button" disabled>건물 건설</button></section>
+            <section id="debtPanel" class="panel debt-panel hidden"><div class="panel-title"><span id="sellTitle">⚠️ 자산 정리</span><span></span></div><p id="debtInfo" class="panel-hint"></p><div id="debtAssets" class="debt-assets"></div></section>
+          </div>
+        </div>
       </aside>
     </div>
-    <section class="panel rules-panel"><div class="panel-title"><span>📜 게임 규칙</span><span></span></div>
-      <table class="info-table rules-table"><tbody>
-        <tr><th>출발지</th><td>통과 시 +500,000원 (한 바퀴를 돌면 후반전 진입)</td></tr>
-        <tr><th>은행</th><td>+90,000원</td></tr>
-        <tr><th>세금</th><td>-120,000원</td></tr>
-        <tr><th>사회복지기금</th><td>-90,000원 (기금으로 적립)</td></tr>
-        <tr><th>행운카드</th><td>-120,000 ~ +180,000원</td></tr>
-        <tr><th>황금열쇠</th><td>카드 효과 적용</td></tr>
-        <tr><th>무인도</th><td>최대 3회 탈출 시도 · 더블이 나오면 즉시 탈출하고, 주사위를 한 번 더 굴려 나온 눈만큼 이동</td></tr>
-        <tr><th>뉴스</th><td>무작위 뉴스 발표 → 관련 종목 주가 변동 (주식은 언제든 거래 가능)</td></tr>
-        <tr><th>우주여행</th><td>원하는 도시로 이동</td></tr>
-        <tr><th>전반전 / 후반전</th><td>출발지를 한 바퀴 돌기 전은 전반전(도시·이동수단 구매만), 한 바퀴를 돈 뒤는 후반전(건물 건설 가능). 플레이어마다 따로 적용</td></tr>
-        <tr><th>건설 · 매각</th><td>별장 → 빌딩 → 호텔 순서로 건설. 내 차례에는 도시·건물·이동수단을 자유롭게 매각 가능</td></tr>
-        <tr><th>턴 시간</th><td>턴마다 45초. 도시 구매 버튼 아래에 남은 시간이 표시됩니다</td></tr>
-      </tbody></table></section>
   </section>
 </main>
-<div id="travelModal" class="modal hidden"><div class="modal-card"><div class="panel-title">🧭 이동 목적지 선택</div><p id="travelMessage" class="panel-hint"></p><div id="travelChoices" class="travel-choices"></div><button id="cancelTravelBtn" class="secondary-button">나중에 선택</button></div></div>
+
+<div id="travelModal" class="modal hidden"><div class="modal-card"><div class="panel-title">🧭 이동 목적지 선택</div><p id="travelMessage" class="panel-hint"></p><div id="travelChoices" class="travel-choices"></div><button id="cancelTravelBtn" class="secondary-button">닫기 (보드에서 직접 눌러 선택할 수도 있어요)</button></div></div>
 <div id="tileModal" class="modal hidden"><div class="modal-card"><div class="panel-title"><span id="tileModalTitle"></span><span></span></div><div id="tileModalBody"></div><button id="tileModalClose" class="secondary-button">닫기</button></div></div>
+<div id="rulesModal" class="modal hidden"><div class="modal-card wide"><div class="panel-title"><span>📜 게임 규칙</span><span></span></div>
+  <table class="info-table rules-table"><tbody>
+    <tr><th>출발지</th><td>통과 시 +500,000원 (한 바퀴를 돌면 후반전 진입)</td></tr>
+    <tr><th>은행</th><td>+90,000원</td></tr>
+    <tr><th>세금</th><td>-120,000원</td></tr>
+    <tr><th>사회복지기금</th><td>-90,000원 (기금으로 적립)</td></tr>
+    <tr><th>행운카드</th><td>-120,000 ~ +180,000원</td></tr>
+    <tr><th>황금열쇠</th><td>카드 효과 적용</td></tr>
+    <tr><th>더블</th><td>주사위 두 개가 같으면 이동 후 <b>한 번 더</b> 굴릴 수 있어요. 한 턴에 3번 연속 더블이면 이동하지 못하고 가장 가까운 무인도로 갑니다.</td></tr>
+    <tr><th>무인도</th><td>최대 3회 탈출 시도 · 더블이 나오면 즉시 탈출하고, 주사위를 한 번 더 굴려 나온 눈만큼 이동</td></tr>
+    <tr><th>뉴스</th><td>뉴스 칸에 도착하면 뉴스 발표 + <b>3턴마다 정기 뉴스</b>가 자동 발표됩니다. 관련 종목 주가가 변동해요.</td></tr>
+    <tr><th>우주여행</th><td>보드에서 가고 싶은 도시 칸을 직접 눌러 이동 (목록에서 고를 수도 있어요)</td></tr>
+    <tr><th>전반전 / 후반전</th><td>출발지를 한 바퀴 돌기 전은 전반전(도시·이동수단 구매만), 한 바퀴를 돈 뒤는 후반전(건물 건설 가능). 플레이어마다 따로 적용</td></tr>
+    <tr><th>건설</th><td>후반전에 <b>내 말이 서 있는 내 도시</b>에서만 건설. 별장 → 빌딩 → 호텔 순서</td></tr>
+    <tr><th>통행료</th><td>대지는 기본 통행료, 건물이 있으면 <b>별장 = 별장 건설비 × 1.5 / 빌딩 = 빌딩 건설비 × 2 / 호텔 = 호텔 건설비 × 3</b>. 이동수단 통행료는 기본 × 1.2</td></tr>
+    <tr><th>매각</th><td>내 차례에는 도시·건물·이동수단을 자유롭게 매각 가능</td></tr>
+    <tr><th>주식</th><td>자기 차례와 관계없이 언제든 거래. 상한가/하한가에 닿으면 다음 턴엔 반드시 반대로 움직입니다.</td></tr>
+    <tr><th>턴 시간</th><td>턴마다 45초 (더블로 한 번 더 굴릴 땐 시간이 조금 연장됩니다)</td></tr>
+  </tbody></table>
+  <button id="rulesClose" class="secondary-button">닫기</button></div></div>
+<div id="turnBanner" class="turn-banner">🎲 내 차례입니다!</div>
+<div id="turnFlash" class="turn-flash"></div>
+<div id="newsPop" class="news-pop"></div>
 <div id="toast" class="toast"></div>
-<script src="/socket.io/socket.io.js"></script><script src="/js/app.js?v=12"></script>
+<script src="/socket.io/socket.io.js"></script><script src="/js/sound.js?v=13"></script><script src="/js/app.js?v=13"></script>
 </body></html>

@@ -5,6 +5,13 @@ const START_CASH = 3000000;
 const START_BONUS = 500000;
 const TURN_MS = 45000;
 const MAX_PLAYERS = 10;
+// ── 통행료 / 뉴스 설정 (여기 숫자만 고치면 바뀝니다) ─────────────────
+// 이동수단 통행료 배수: 기본 통행료 × 이 값
+const TRANSPORT_TOLL_MULT = 1.2;
+// 도시 건물 통행료 = (그 단계의 건설비) × 배수.  순서: [별장, 빌딩, 호텔]
+const BUILD_TOLL_MULT = [1.5, 2, 3];
+// 몇 턴(턴 종료 횟수)마다 정기 뉴스가 자동으로 나오는지
+const NEWS_EVERY_TURNS = 3;
 
 const cities = [
   ["런던","유럽",30000],["파리","유럽",32000],["베를린","유럽",28000],["모스크바","유럽",30000],
@@ -38,7 +45,7 @@ const citySlots = new Set([1,2,3,5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,29
 const tiles=[]; let ci=0,si=0,ti=0;
 for(let i=0;i<60;i++){
   if(citySlots.has(i)){const [name,region,basePrice]=cities[ci++];const price=basePrice*MONEY_SCALE;tiles.push({index:i,name,type:"city",region,price,toll:Math.round(price*.18/100)*100,buildCost:Math.round(price*.35/100)*100,owner:null,level:0,buildings:[false,false,false]});}
-  else {const [name,kind]=special[si++];if(kind==="transport"){const d=transportDefs[ti++];tiles.push({index:i,...d,price:d.price*MONEY_SCALE,toll:d.toll*MONEY_SCALE,type:"transport",owner:null,level:0});}else tiles.push({index:i,name,type:kind,owner:null,level:0});}
+  else {const [name,kind]=special[si++];if(kind==="transport"){const d=transportDefs[ti++];tiles.push({index:i,...d,price:d.price*MONEY_SCALE,toll:Math.round(d.toll*MONEY_SCALE*TRANSPORT_TOLL_MULT),type:"transport",owner:null,level:0});}else tiles.push({index:i,name,type:kind,owner:null,level:0});}
 }
 // 원작 카드의 효과 유형을 참고해 프로젝트용으로 새로 구성한 24장 카드
 const goldenDeck = [
@@ -74,20 +81,40 @@ const goldenDeck = [
   {type:"payEach",amount:10000,text:"생일 파티: 다른 모든 플레이어에게 10,000원씩 지급합니다."}
 ];
 for(const card of goldenDeck)if(typeof card.amount==="number")card.amount*=MONEY_SCALE;
-function makePlayer(id,name,color){return {id,name,color,cash:START_CASH,position:0,properties:[],transports:[],stocks:{},jailed:0,bankrupt:false,freePass:0,jailFree:0,laps:0};}
-function makeRoom(id,options={}){return {id,players:[],started:false,gameOver:false,winnerId:null,turn:0,rolled:false,turnDeadline:null,hostId:null,pendingDebt:null,visibility:options.visibility||"public",password:options.password||null,title:options.title||"월드 캐피털 방",tiles:tiles.map(t=>({...t})),stocks:STOCKS.map(({name,sector,price,volatility,drift},i)=>({id:i,name,sector,price,change:0,volatility,drift})),lastNews:null,newsIndex:-1,escapeRoll:false,marketTick:0,log:["월드 캐피털에 오신 것을 환영합니다."],lastRoll:null,goldenDeck:[...goldenDeck].sort(()=>Math.random()-.5),goldenIndex:0,fund:0,pendingChoice:null};}
+function makePlayer(id,name,color){return {id,name,color,cash:START_CASH,position:0,properties:[],transports:[],stocks:{},stockCost:{},stockRealized:0,jailed:0,bankrupt:false,freePass:0,jailFree:0,laps:0};}
+function makeRoom(id,options={}){return {id,players:[],started:false,gameOver:false,winnerId:null,turn:0,rolled:false,turnDeadline:null,hostId:null,pendingDebt:null,visibility:options.visibility||"public",password:options.password||null,title:options.title||"월드 캐피털 방",tiles:tiles.map(t=>({...t})),stocks:STOCKS.map(({name,sector,price,volatility,drift},i)=>({id:i,name,sector,price,base:price,change:0,volatility,drift})),lastNews:null,newsIndex:-1,escapeRoll:false,marketTick:0,log:["월드 캐피털에 오신 것을 환영합니다."],lastRoll:null,goldenDeck:[...goldenDeck].sort(()=>Math.random()-.5),goldenIndex:0,fund:0,pendingChoice:null,rollSeq:0,doubleCount:0,extraRoll:false,turnCount:0,newsSeq:0};}
 function buildingFlags(t){if(Array.isArray(t.buildings))return t.buildings;return [t.level>=1,t.level>=2,t.level>=3];}
-// 통행료 계산식: 기본 통행료 × (1 + 건물 개수 × 1.25).  건물 0~3개일 때의 통행료 표를 만든다.
-function tollAt(t,count){return Math.round(t.toll*(1+count*1.25));}
-function tollFor(t){return tollAt(t,buildingFlags(t).filter(Boolean).length);}
+// 통행료 계산식: 건물이 없으면 대지 통행료(t.toll), 있으면 "가장 높은 건물 단계의 건설비 × 배수".
+//   별장 = 별장 건설비 × 1.5 / 빌딩 = 빌딩 건설비 × 2 / 호텔 = 호텔 건설비 × 3  (건설비는 1·2·3단계 = 기본 건설비 × 1·2·3)
+function highestTier(t){const f=buildingFlags(t);for(let i=2;i>=0;i--)if(f[i])return i+1;return 0;}
+function tollAtTier(t,tier){if(tier<=0)return t.toll;return Math.round(t.buildCost*tier*BUILD_TOLL_MULT[tier-1]);}
+const tollAt=tollAtTier;
+function tollFor(t){return tollAtTier(t,highestTier(t));}
 function buildingValue(t){return buildingFlags(t).reduce((v,b,i)=>v+(b?t.buildCost*(i+1):0),0);}
 function totalAssets(p,room){const propertyValue=p.properties.reduce((s,idx)=>{const t=room.tiles[idx];return s+(t?t.price+t.buildCost*buildingFlags(t).reduce((v,b,i)=>v+(b?i+1:0),0):0)},0);const transportValue=p.transports.reduce((s,idx)=>s+(room.tiles[idx]?.price||0),0);const stockValue=Object.entries(p.stocks).reduce((s,[id,qty])=>s+(room.stocks[+id]?.price||0)*qty,0);return p.cash+propertyValue+transportValue+stockValue;}
 function addLog(room,msg){room.log.unshift(msg);room.log=room.log.slice(0,60);}
 function clampPrice(v){return Math.max(STOCK_SETTINGS.minPrice,Math.min(STOCK_SETTINGS.maxPrice,Math.round(v)));}
 // 턴이 끝날 때마다 호출되는 주가 변동. 숫자는 server/data/stocks.js 의 SETTINGS 와 종목별 volatility/drift 로 조절한다.
-function updateStocks(room){room.marketTick++;room.stocks.forEach(s=>{const old=s.price;const shock=(Math.random()*2-1)*s.volatility;const drift=s.drift+(Math.random()<STOCK_SETTINGS.shockChance?(Math.random()<.5?-STOCK_SETTINGS.shockSize:STOCK_SETTINGS.shockSize):0);s.price=clampPrice(old*(1+drift+shock));s.change=s.price-old;});}
+function updateStocks(room){room.marketTick++;room.stocks.forEach(s=>{const old=s.price;s.price=nextPrice(s);s.change=s.price-old;});}
+// 한 종목의 다음 턴 가격.
+//  - 평균회귀(시작가 쪽으로 끌어당김) + 변동성 보정으로 한쪽 벽(상/하한)에 쏠리지 않게 한다.
+//  - 상/하한가에 붙어 있으면 다음 턴에 반드시 안쪽으로 최소 minMove 이상 움직인다.
+//  - 상/하한을 넘으려 하면 벽에 붙어 멈추는 대신 안쪽으로 튕겨(반사) 나온다.
+function nextPrice(s){const {minPrice:lo,maxPrice:hi,shockChance,shockSize,reversion,minMove}=STOCK_SETTINGS;const old=s.price;
+  const noise=(Math.random()*2-1)*s.volatility;
+  const shock=Math.random()<shockChance?(Math.random()<.5?-shockSize:shockSize):0;
+  const pull=reversion*Math.log((s.base||old)/old);
+  let rate=s.drift+s.volatility*s.volatility/6+pull+noise+shock;
+  if(old>=hi)rate=-Math.max(Math.abs(rate),minMove);
+  else if(old<=lo)rate=Math.max(Math.abs(rate),minMove);
+  let next=old*(1+rate);
+  if(next>hi)next=hi-(next-hi);
+  if(next<lo)next=lo+(lo-next);
+  next=Math.round(Math.min(hi,Math.max(lo,next)));
+  if(next===old)next=clampPrice(old*(1+(rate>=0?1:-1)*0.005));
+  return next;}
 // 뉴스 칸에 도착했을 때 호출. server/data/news.js 의 뉴스 중 하나를 무작위로 뽑아 주가에 반영한다.
-function drawNews(room){
+function drawNews(room,source="tile"){
   if(!NEWS.length)return null;
   let i=Math.floor(Math.random()*NEWS.length);
   if(NEWS.length>1&&i===room.newsIndex)i=(i+1)%NEWS.length;
@@ -97,10 +124,11 @@ function drawNews(room){
     const targets=e.all?room.stocks:room.stocks.filter(s=>(e.stock!==undefined&&s.name===e.stock)||(e.sector!==undefined&&s.sector===e.sector));
     for(const s of targets){const old=s.price;s.price=clampPrice(s.price*(1+pct));s.change=s.price-old;touched.set(s.id,s);}
   }
-  const summary=[...touched.values()].map(s=>`${s.name} ${s.change>=0?"+":""}${s.change.toLocaleString()}원`).join(", ");
-  room.lastNews={text:news.text,summary,tick:Date.now()};
+  const summary=[...touched.values()].map(s=>s.change===0?`${s.name} ${s.price>=STOCK_SETTINGS.maxPrice?"상한가 유지":s.price<=STOCK_SETTINGS.minPrice?"하한가 유지":"변동 없음"}`:`${s.name} ${s.change>=0?"+":""}${s.change.toLocaleString()}원`).join(", ");
+  room.newsSeq=(room.newsSeq||0)+1;
+  room.lastNews={text:news.text,summary,tick:Date.now(),seq:room.newsSeq,source};
   return room.lastNews;
 }
-function publicState(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,serverNow:Date.now(),turn:room.turn,rolled:room.rolled,turnDeadline:room.turnDeadline,lastRoll:room.lastRoll,marketTick:room.marketTick,players:room.players.map(p=>({...p,assets:totalAssets(p,room)})),tiles:room.tiles.map(t=>t.type==="city"?{...t,tollNow:tollFor(t),tollTable:[0,1,2,3].map(n=>tollAt(t,n)),buildingValue:buildingValue(t)}:{...t}),stocks:room.stocks.map(({volatility,drift,...s})=>s),log:room.log,turnMs:TURN_MS,hostId:room.hostId,fund:room.fund,lastNews:room.lastNews,escapeRoll:room.escapeRoll,pendingChoice:room.pendingChoice,pendingDebt:room.pendingDebt,gameOver:room.gameOver,winnerId:room.winnerId};}
+function publicState(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,serverNow:Date.now(),turn:room.turn,rolled:room.rolled,extraRoll:room.extraRoll,doubleCount:room.doubleCount,turnCount:room.turnCount,turnDeadline:room.turnDeadline,lastRoll:room.lastRoll,marketTick:room.marketTick,players:room.players.map(p=>({...p,assets:totalAssets(p,room)})),tiles:room.tiles.map(t=>t.type==="city"?{...t,tollNow:tollFor(t),tier:highestTier(t),tollTable:[0,1,2,3].map(n=>tollAtTier(t,n)),buildingValue:buildingValue(t)}:{...t}),stocks:room.stocks.map(({volatility,drift,base,...s})=>({...s,limit:s.price>=STOCK_SETTINGS.maxPrice?"max":s.price<=STOCK_SETTINGS.minPrice?"min":null})),log:room.log,turnMs:TURN_MS,hostId:room.hostId,fund:room.fund,lastNews:room.lastNews,escapeRoll:room.escapeRoll,pendingChoice:room.pendingChoice,pendingDebt:room.pendingDebt,gameOver:room.gameOver,winnerId:room.winnerId};}
 function roomSummary(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,count:room.players.length,maxPlayers:MAX_PLAYERS,host:room.players.find(p=>p.id===room.hostId)?.name||"방장"};}
-module.exports={MONEY_SCALE,START_CASH,START_BONUS,TURN_MS,MAX_PLAYERS,tiles,makePlayer,makeRoom,totalAssets,buildingFlags,addLog,updateStocks,drawNews,tollAt,tollFor,buildingValue,publicState,roomSummary};
+module.exports={NEWS_EVERY_TURNS,highestTier,tollAtTier,nextPrice,MONEY_SCALE,START_CASH,START_BONUS,TURN_MS,MAX_PLAYERS,tiles,makePlayer,makeRoom,totalAssets,buildingFlags,addLog,updateStocks,drawNews,tollAt,tollFor,buildingValue,publicState,roomSummary};

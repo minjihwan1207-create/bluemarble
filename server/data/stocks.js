@@ -27,12 +27,18 @@ const STOCKS = [
 //   shockChance : 턴마다 종목이 "급등/급락 쇼크"를 받을 확률 (0.08 = 8%)
 //   shockSize   : 쇼크가 올 때 변동 폭 (0.08 = ±8%)
 //
-//  턴마다 새 가격 = 이전 가격 × (1 + drift + 무작위(±volatility) + 쇼크)
+//   reversion   : 시작 가격 쪽으로 끌어당기는 힘(평균회귀). 클수록 시작가 근처에 머뭅니다.
+//   minMove     : 상한가/하한가에 붙었을 때 다음 턴에 반드시 움직이는 최소 변동폭 (0.01 = 1%)
+//
+//  턴마다 새 가격 = 이전 가격 × (1 + drift + 무작위(±volatility) + 쇼크 + 평균회귀)
+//  가격이 상한/하한을 넘으려 하면 벽에 붙어 멈추지 않고 안쪽으로 튕겨 나옵니다.
 const SETTINGS = {
   minPrice: 12000,
   maxPrice: 300000,
   shockChance: 0.08,
   shockSize: 0.08,
+  reversion: 0.04,
+  minMove: 0.01,
 };
 
 module.exports = { STOCKS, SETTINGS };
