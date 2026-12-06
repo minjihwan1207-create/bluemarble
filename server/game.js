@@ -5,6 +5,8 @@ const START_CASH = 3000000;
 const START_BONUS = 500000;
 const TURN_MS = 45000;
 const MAX_PLAYERS = 10;
+// ── 승리 목표 자산 (방장이 게임 시작 전에 정함): 총자산이 이 금액에 먼저 도달한 사람이 승리 ──
+const GOAL_DEFAULT = 10000000, GOAL_MIN = 5000000, GOAL_MAX = 30000000, GOAL_STEP = 1000000;
 // ── 통행료 / 뉴스 설정 (여기 숫자만 고치면 바뀝니다) ─────────────────
 // 이동수단 통행료 배수: 이동수단 "구매가" × 이 값 (1.2 = 구매가의 120%)
 const TRANSPORT_TOLL_MULT = 1.2;
@@ -124,7 +126,7 @@ const goldenDeck = [
 ];
 for(const card of goldenDeck)if(typeof card.amount==="number"){card.amount*=MONEY_SCALE;card.text=card.text.replace(/[\d,]+원/,card.amount.toLocaleString()+"원");}
 function makePlayer(id,name,color){return {id,name,color,cash:START_CASH,position:0,properties:[],transports:[],stocks:{},stockCost:{},stockRealized:0,jailed:0,bankrupt:false,freePass:0,jailFree:0,laps:0,halfToll:false,nextCityDouble:false,doubleTollCharges:0,allOrNothing:false};}
-function makeRoom(id,options={}){return {id,players:[],started:false,gameOver:false,winnerId:null,turn:0,rolled:false,turnDeadline:null,hostId:null,pendingDebt:null,visibility:options.visibility||"public",password:options.password||null,title:options.title||"월드 캐피털 방",tiles:tiles.map(t=>({...t})),stocks:STOCKS.map(({name,sector,price,volatility,drift},i)=>({id:i,name,sector,price,base:price,change:0,volatility,drift})),lastNews:null,newsIndex:-1,lastCard:null,cardSeq:0,escapeRoll:false,marketTick:0,log:["월드 캐피털에 오신 것을 환영합니다."],lastRoll:null,goldenIndex:0,fund:0,pendingChoice:null,rollSeq:0,doubleCount:0,extraRoll:false,turnCount:0,newsSeq:0};}
+function makeRoom(id,options={}){return {id,players:[],started:false,gameOver:false,winnerId:null,turn:0,rolled:false,turnDeadline:null,hostId:null,pendingDebt:null,visibility:options.visibility||"public",password:options.password||null,title:options.title||"월드 캐피털 방",tiles:tiles.map(t=>({...t})),stocks:STOCKS.map(({name,sector,price,volatility,drift},i)=>({id:i,name,sector,price,base:price,change:0,volatility,drift})),lastNews:null,newsIndex:-1,lastCard:null,cardSeq:0,goalAssets:GOAL_DEFAULT,escapeRoll:false,marketTick:0,log:["월드 캐피털에 오신 것을 환영합니다."],lastRoll:null,goldenIndex:0,fund:0,pendingChoice:null,rollSeq:0,doubleCount:0,extraRoll:false,turnCount:0,newsSeq:0};}
 function buildingFlags(t){if(Array.isArray(t.buildings))return t.buildings;return [t.level>=1,t.level>=2,t.level>=3];}
 // 통행료 계산식: 건물이 없으면 대지 통행료(t.toll), 있으면 "가장 높은 건물 단계의 건설비 × 배수".
 //   별장 = 별장 건설비 × 1.5 / 빌딩 = 빌딩 건설비 × 2 / 호텔 = 호텔 건설비 × 3  (건설비는 1·2·3단계 = 기본 건설비 × 1·2·3)
@@ -143,11 +145,12 @@ function updateStocks(room){room.marketTick++;room.stocks.forEach(s=>{const old=
 //  - 평균회귀(시작가 쪽으로 끌어당김) + 변동성 보정으로 한쪽 벽(상/하한)에 쏠리지 않게 한다.
 //  - 상/하한가에 붙어 있으면 다음 턴에 반드시 안쪽으로 최소 minMove 이상 움직인다.
 //  - 상/하한을 넘으려 하면 벽에 붙어 멈추는 대신 안쪽으로 튕겨(반사) 나온다.
-function nextPrice(s){const {minPrice:lo,maxPrice:hi,shockChance,shockSize,reversion,minMove}=STOCK_SETTINGS;const old=s.price;
+function nextPrice(s){const {minPrice:lo,maxPrice:hi,shockChance,shockSize,reversion,minMove,maxMove}=STOCK_SETTINGS;const old=s.price;
   const noise=(Math.random()*2-1)*s.volatility;
   const shock=Math.random()<shockChance?(Math.random()<.5?-shockSize:shockSize):0;
   const pull=reversion*Math.log((s.base||old)/old);
   let rate=s.drift+s.volatility*s.volatility/6+pull+noise+shock;
+  rate=Math.max(-maxMove,Math.min(maxMove,rate));   // 한 번에 최대 ±15%
   if(old>=hi)rate=-Math.max(Math.abs(rate),minMove);
   else if(old<=lo)rate=Math.max(Math.abs(rate),minMove);
   let next=old*(1+rate);
@@ -163,7 +166,7 @@ function drawNews(room,source="tile"){
   if(NEWS.length>1&&i===room.newsIndex)i=(i+1)%NEWS.length;
   room.newsIndex=i;const news=NEWS[i];const touched=new Map();
   for(const e of news.effects||[]){
-    const pct=Number(e.pct)||0;
+    const pct=Math.max(-STOCK_SETTINGS.newsMaxMove,Math.min(STOCK_SETTINGS.newsMaxMove,Number(e.pct)||0));   // 뉴스 효과는 최대 ±30%
     const targets=e.all?room.stocks:room.stocks.filter(s=>(e.stock!==undefined&&s.name===e.stock)||(e.sector!==undefined&&s.sector===e.sector));
     for(const s of targets){const old=s.price;s.price=clampPrice(s.price*(1+pct));s.change=s.price-old;touched.set(s.id,s);}
   }
@@ -172,6 +175,6 @@ function drawNews(room,source="tile"){
   room.lastNews={text:news.text,summary,tick:Date.now(),seq:room.newsSeq,source};
   return room.lastNews;
 }
-function publicState(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,serverNow:Date.now(),turn:room.turn,rolled:room.rolled,extraRoll:room.extraRoll,doubleCount:room.doubleCount,turnCount:room.turnCount,turnDeadline:room.turnDeadline,lastRoll:room.lastRoll,marketTick:room.marketTick,players:room.players.map(p=>({...p,assets:totalAssets(p,room)})),tiles:room.tiles.map(t=>t.type==="city"?{...t,tollNow:tollFor(t),tier:highestTier(t),tollTable:[0,1,2,3].map(n=>tollAtTier(t,n)),buildingValue:buildingValue(t)}:t.type==="radiation"?{...t,radiationRoundsLeft:t.radiationUntil==null?null:Math.max(1,Math.ceil((t.radiationUntil-room.turnCount)/Math.max(1,room.players.filter(p=>!p.bankrupt).length)))}:{...t}),stocks:room.stocks.map(({volatility,drift,base,...s})=>({...s,limit:s.price>=STOCK_SETTINGS.maxPrice?"max":s.price<=STOCK_SETTINGS.minPrice?"min":null})),log:room.log,turnMs:TURN_MS,hostId:room.hostId,fund:room.fund,lastNews:room.lastNews,lastCard:room.lastCard,escapeRoll:room.escapeRoll,pendingChoice:room.pendingChoice,pendingDebt:room.pendingDebt,gameOver:room.gameOver,winnerId:room.winnerId};}
+function publicState(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,serverNow:Date.now(),turn:room.turn,rolled:room.rolled,extraRoll:room.extraRoll,doubleCount:room.doubleCount,turnCount:room.turnCount,turnDeadline:room.turnDeadline,lastRoll:room.lastRoll,marketTick:room.marketTick,players:room.players.map(p=>({...p,assets:totalAssets(p,room)})),tiles:room.tiles.map(t=>t.type==="city"?{...t,tollNow:tollFor(t),tier:highestTier(t),tollTable:[0,1,2,3].map(n=>tollAtTier(t,n)),buildingValue:buildingValue(t)}:t.type==="radiation"?{...t,radiationRoundsLeft:t.radiationUntil==null?null:Math.max(1,Math.ceil((t.radiationUntil-room.turnCount)/Math.max(1,room.players.filter(p=>!p.bankrupt).length)))}:{...t}),stocks:room.stocks.map(({volatility,drift,base,...s})=>({...s,limit:s.price>=STOCK_SETTINGS.maxPrice?"max":s.price<=STOCK_SETTINGS.minPrice?"min":null})),log:room.log,turnMs:TURN_MS,hostId:room.hostId,fund:room.fund,lastNews:room.lastNews,lastCard:room.lastCard,goalAssets:room.goalAssets,goalMin:GOAL_MIN,goalMax:GOAL_MAX,goalStep:GOAL_STEP,escapeRoll:room.escapeRoll,pendingChoice:room.pendingChoice,pendingDebt:room.pendingDebt,gameOver:room.gameOver,winnerId:room.winnerId};}
 function roomSummary(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,count:room.players.length,maxPlayers:MAX_PLAYERS,host:room.players.find(p=>p.id===room.hostId)?.name||"방장"};}
-module.exports={GIVE_STOCK_COUNT,BOARD_SIZE,BOARD_SIDE,goldenDeck,NUKE_FEE,RADIATION_ROUNDS,TOLL_UP_RATE,TOLL_UP_MAX,DOUBLE_TOLL_CHARGES,BUY_STOCK_COUNT,MAX_REDZONES,MIN_CITIES_LEFT,NEWS_EVERY_TURNS,highestTier,tollAtTier,nextPrice,MONEY_SCALE,START_CASH,START_BONUS,TURN_MS,MAX_PLAYERS,tiles,makePlayer,makeRoom,totalAssets,buildingFlags,addLog,updateStocks,drawNews,tollAt,tollFor,buildingValue,publicState,roomSummary};
+module.exports={GOAL_DEFAULT,GOAL_MIN,GOAL_MAX,GOAL_STEP,GIVE_STOCK_COUNT,BOARD_SIZE,BOARD_SIDE,goldenDeck,NUKE_FEE,RADIATION_ROUNDS,TOLL_UP_RATE,TOLL_UP_MAX,DOUBLE_TOLL_CHARGES,BUY_STOCK_COUNT,MAX_REDZONES,MIN_CITIES_LEFT,NEWS_EVERY_TURNS,highestTier,tollAtTier,nextPrice,MONEY_SCALE,START_CASH,START_BONUS,TURN_MS,MAX_PLAYERS,tiles,makePlayer,makeRoom,totalAssets,buildingFlags,addLog,updateStocks,drawNews,tollAt,tollFor,buildingValue,publicState,roomSummary};

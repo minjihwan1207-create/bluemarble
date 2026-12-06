@@ -70,7 +70,6 @@ body.in-game main{max-width:none;padding:8px 10px 10px}
 .turn-pill{background:#153e61;border:1px solid #3478a7;padding:9px 16px;border-radius:30px;color:#bce3ff;font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .turn-pill.mine{background:linear-gradient(135deg,#ffd166,#ff9f1c);color:#2a1700;border-color:#ffe29a;animation:pillPulse 1.4s ease-in-out infinite}
 @keyframes pillPulse{50%{box-shadow:0 0 0 6px #ffd16633,0 0 18px #ffd16688}}
-.rotate-hint{display:none;align-items:center;justify-content:space-between;gap:10px;background:#16365a;border:1px solid #3a6d9c;color:#cfe6fb;border-radius:12px;padding:8px 12px;font-size:12px;margin-bottom:8px}
 
 /* ───────── 보드 ───────── */
 .board{position:relative;width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(26,1fr);grid-template-rows:repeat(26,1fr);gap:1px;padding:2px;background:linear-gradient(145deg,#0b3150,#0a2440);border-radius:12px;container-type:inline-size;container-name:board}
@@ -228,7 +227,6 @@ body.choosing .tile:not(.selectable){opacity:.55}
   .side{height:auto}
   .side-cols{overflow:visible;grid-template-columns:1fr}
   .game-log{height:300px}
-  .rotate-hint{display:flex}
   .turn-pill{font-size:12px}
 }
 /* 가로 휴대폰(높이가 낮은 가로 화면): 위 막대를 숨기고 보드를 화면 높이에 맞춤 */
@@ -300,3 +298,25 @@ body.choosing .tile:not(.selectable){opacity:.55}
 .tile.city{justify-content:flex-start;padding:.78em 0 .15em;gap:.05em}
 .tile.city .tb{min-height:0;font-size:.9em}
 .tile.owned.city{padding-bottom:.55em}
+
+/* ── 보드 확대 보기 ── */
+.board-center{cursor:zoom-in}
+.board-center button{cursor:pointer}
+body.zooming{overflow:hidden}
+.board-wrap.zoom{position:fixed;inset:0;z-index:40;width:auto!important;border:0;border-radius:0;padding:0;overflow:auto;background:#050f1d;-webkit-overflow-scrolling:touch}
+.board-wrap.zoom .board{width:max(min(100vw,100dvh),860px);margin:0 auto;border-radius:0}
+.board-wrap.zoom .board-center{cursor:default}
+.zoom-back{position:fixed;left:12px;top:12px;z-index:45;padding:11px 16px;font-size:14px;background:linear-gradient(135deg,#2585db,#1555a5);border:1px solid #69baff;color:#fff;border-radius:99px;box-shadow:0 6px 22px #000a}
+
+/* ── 승리 목표 자산 (대기실) ── */
+.goal-box{margin:0 0 18px;padding:15px 20px;background:#0a1b30;border:1px solid var(--line);border-radius:12px}
+.goal-head{display:flex;justify-content:space-between;align-items:center;font-weight:800}
+.goal-head b{font-size:22px;color:var(--gold)}
+.goal-box input[type=range]{width:100%;padding:0;margin:10px 0 2px;accent-color:#ffd166;background:none;border:0}
+.goal-scale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.goal-box p{margin:8px 0 0;line-height:1.55}
+
+/* ── 땅 주인 표시: 테두리만이 아니라 칸 전체를 주인 색으로 채움 ── */
+.tile.owned{background:linear-gradient(145deg,color-mix(in srgb,var(--owner) 78%,#fff),var(--owner));border-color:var(--owner);color:#0b1626}
+.tile.owned .tp,.tile.owned .ts{color:#0b1626}
+.tile.owned:after{background:#0004}

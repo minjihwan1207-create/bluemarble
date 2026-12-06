@@ -3,7 +3,7 @@ const http=require("http");
 const {Server}=require("socket.io");
 const crypto=require("crypto");
 const {createGolden}=require("./server/golden");
-const {totalAssets,makePlayer,NUKE_FEE,makeRoom,addLog,updateStocks,drawNews,tollFor,buildingValue,publicState,roomSummary,buildingFlags,START_BONUS,TURN_MS,MAX_PLAYERS,NEWS_EVERY_TURNS}=require("./server/game");
+const {GOAL_MIN,GOAL_MAX,GOAL_STEP,totalAssets,makePlayer,NUKE_FEE,makeRoom,addLog,updateStocks,drawNews,tollFor,buildingValue,publicState,roomSummary,buildingFlags,START_BONUS,TURN_MS,MAX_PLAYERS,NEWS_EVERY_TURNS}=require("./server/game");
 const app=express(),server=http.createServer(app),io=new Server(server,{cors:{origin:true}});
 app.use(express.static("public"));app.get("/health",(req,res)=>res.json({ok:true,service:"world-capital"}));
 // ── 칸 금액 / 시간 설정 (여기 숫자만 고치면 바뀝니다) ─────────────────
@@ -15,7 +15,23 @@ const rooms=new Map(),socketRoom=new Map();
 const colors=["#ff6b6b","#4dabf7","#ffd43b","#69db7c","#b197fc","#ffa94d","#f06595","#20c997","#a9e34b","#74c0fc"];
 const PORT_CITIES=["런던","리스본","로마","이스탄불","싱가포르","홍콩","시드니","도쿄","타이베이","서울","두바이","케이프타운"];
 function getRoom(socket){const id=socketRoom.get(socket.id);return id?rooms.get(id):null;}
+// 총자산이 목표(room.goalAssets)에 도달한 플레이어가 있으면 게임 종료. 여러 명이면 총자산이 가장 큰 사람이 승리.
+function checkGoal(room){
+  if(!room.started||room.gameOver||!room.goalAssets)return;
+  let best=null,bv=0;for(const p of alivePlayers(room)){const v=totalAssets(p,room);if(v>=room.goalAssets&&v>bv){best=p;bv=v;}}
+  if(best){room.gameOver=true;room.winnerId=best.id;room.turnDeadline=null;room.pendingChoice=null;room.pendingDebt=null;addLog(room,`🏆 ${best.name}님이 총자산 ${bv.toLocaleString()}원으로 목표 ${room.goalAssets.toLocaleString()}원을 달성해 승리했습니다!`);}
+}
+// 나간 플레이어의 도시·건물·이동수단을 전부 은행에 매각 처리해 빈 땅으로 되돌린다.
+function releaseAssets(room,p){
+  let cities=0,builds=0,trans=0;
+  for(const t of room.tiles){if(t.owner!==p.id)continue;
+    if(t.type==="city"){cities++;builds+=(buildingFlags(t)||[]).filter(Boolean).length;}else trans++;
+    t.owner=null;t.level=0;t.buildings=[false,false,false];t.tollBoost=0;}
+  p.properties=[];p.transports=[];
+  if(cities||trans)addLog(room,`🏳️ ${p.name}님이 나가서 도시 ${cities}곳(건물 ${builds}동)${trans?`, 이동수단 ${trans}개`:""}를 모두 매각해 빈 땅으로 되돌렸습니다.`);
+}
 function emitRoom(room){
+  checkGoal(room);
   const snapshot=publicState(room);
   // 방 브로드캐스트뿐 아니라 참가자 소켓 ID로도 직접 전송해 상태 전달을 보장한다.
   for(const player of room.players) io.to(player.id).emit("state",snapshot);
@@ -152,7 +168,23 @@ io.on("connection",socket=>{
   socket.on("sellAsset",({kind,index,stockId,quantity,buildingType}={})=>{const room=getRoom(socket);if(!room)return;const p=room.players.find(x=>x.id===socket.id);if(!p)return;if(!canSell(room,p)){sendNotice(socket,"내 차례에만 도시와 건물을 매각할 수 있습니다.");return;}if(!sellAsset(room,p,{kind,index,stockId,quantity,buildingType})){sendNotice(socket,"매각할 수 없는 자산입니다.");return;}emitRoom(room);});
   // 방장 강퇴 (게임 시작 전 대기실에서만)
   socket.on("kickPlayer",({targetId}={})=>{const room=getRoom(socket);if(!room)return;if(room.hostId!==socket.id){sendNotice(socket,"방장만 강퇴할 수 있습니다.");return;}if(room.started){sendNotice(socket,"게임이 시작된 뒤에는 강퇴할 수 없습니다.");return;}if(!targetId||targetId===socket.id){sendNotice(socket,"자기 자신은 강퇴할 수 없습니다.");return;}const idx=room.players.findIndex(x=>x.id===targetId);if(idx<0){sendNotice(socket,"대상 플레이어를 찾을 수 없습니다.");return;}const [kicked]=room.players.splice(idx,1);socketRoom.delete(targetId);const target=io.sockets.sockets.get(targetId);if(target){target.leave(room.id);target.emit("kicked",{message:"방장에 의해 강퇴되었습니다."});}addLog(room,`${kicked.name}님이 방장에 의해 강퇴되었습니다.`);sendNotice(socket,`${kicked.name}님을 강퇴했습니다.`);emitRoom(room);emitRoomList();});
-  socket.on("disconnect",reason=>{console.log(`[SOCKET] 연결 종료: ${socket.id}, reason=${reason}`);const room=getRoom(socket);socketRoom.delete(socket.id);if(!room)return;const idx=room.players.findIndex(p=>p.id===socket.id);if(idx>=0){const [p]=room.players.splice(idx,1);addLog(room,`${p.name}님이 연결을 종료했습니다.`);if(!room.players.length)rooms.delete(room.id);else{if(room.hostId===socket.id)room.hostId=room.players[0].id;if(room.turn>=room.players.length)room.turn=0;if(room.pendingChoice?.playerId===socket.id)room.pendingChoice=null;if(room.started&&room.players.length<2){room.started=false;room.rolled=false;addLog(room,"참가 인원이 부족해 대기 상태로 전환되었습니다.");}emitRoom(room);}emitRoomList();}});
+  // 승리 목표 자산 설정 (방장, 게임 시작 전)
+  socket.on("setGoal",({goal}={})=>{const room=getRoom(socket);if(!room||room.started)return;if(room.hostId!==socket.id){sendNotice(socket,"방장만 목표 금액을 바꿀 수 있습니다.");return;}const g=Math.min(GOAL_MAX,Math.max(GOAL_MIN,Math.round(Number(goal)/GOAL_STEP)*GOAL_STEP));if(!Number.isFinite(g))return;room.goalAssets=g;emitRoom(room);});
+  socket.on("disconnect",reason=>{console.log(`[SOCKET] 연결 종료: ${socket.id}, reason=${reason}`);const room=getRoom(socket);socketRoom.delete(socket.id);if(!room)return;const idx=room.players.findIndex(p=>p.id===socket.id);if(idx>=0){const [p]=room.players.splice(idx,1);addLog(room,`${p.name}님이 연결을 종료했습니다.`);
+    if(!room.players.length){rooms.delete(room.id);}
+    else{
+      if(room.hostId===socket.id)room.hostId=room.players[0].id;
+      if(room.started&&!room.gameOver){
+        releaseAssets(room,p);                                   // 도시·건물 → 빈 땅
+        if(room.pendingDebt){if(room.pendingDebt.playerId===p.id)room.pendingDebt=null;else if(room.pendingDebt.creditorId===p.id)room.pendingDebt.creditorId=null;}
+        if(room.pendingChoice?.playerId===p.id)room.pendingChoice=null;
+        const wasCurrent=idx===room.turn;
+        if(idx<room.turn)room.turn--;
+        if(room.turn>=room.players.length)room.turn=0;
+        if(!maybeFinish(room)&&wasCurrent){const n=current(room);room.rolled=false;room.extraRoll=false;room.escapeRoll=false;room.doubleCount=0;room.turnDeadline=Date.now()+TURN_MS;if(n)addLog(room,`${n.name}님의 차례입니다.`);}
+      }
+      emitRoom(room);}
+    emitRoomList();}});
 });
 setInterval(()=>{for(const room of rooms.values()){if(room.started&&!room.gameOver&&!room.pendingDebt&&room.turnDeadline&&Date.now()>room.turnDeadline){const p=current(room);
   // 황금열쇠 대상 지정 중 시간이 초과되면 무작위 대상으로 자동 적용하고, 잠깐 여유 시간을 준다.

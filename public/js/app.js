@@ -247,8 +247,17 @@ function renderTileModal(){
 
 /* ───────── 플레이어 / 대기실 ───────── */
 function fxTags(p){const t=[p.halfToll?"💰통행료 영구 반값":"",p.doubleTollCharges>0?`📈내 도시 통행료×2 (${p.doubleTollCharges}회)`:"",p.nextCityDouble?"😈다음 도시 통행료×2":"",p.allOrNothing?"🎰모 아니면 도":""].filter(Boolean);return t.length?`<small class="fx-tags">${t.map(x=>`<span>${x}</span>`).join("")}</small>`:"";}
+const goalText=n=>{const m=Math.round(n/10000);return m.toLocaleString("ko-KR")+"만원";};
+function renderGoal(){
+  const r=$("goalRange");if(!r||!state)return;const host=state.hostId===playerId;
+  r.min=state.goalMin;r.max=state.goalMax;r.step=state.goalStep;r.disabled=!host||state.started;
+  if(document.activeElement!==r)r.value=state.goalAssets;
+  $("goalValue").textContent=goalText(Number(document.activeElement===r?r.value:state.goalAssets));
+  $("goalHint").textContent=host?"슬라이더로 정하세요. 총자산(현금+도시·건물+이동수단+주식)이 이 금액에 가장 먼저 도달한 사람이 승리합니다.":"방장이 정한 금액입니다. 총자산(현금+도시·건물+이동수단+주식)이 이 금액에 가장 먼저 도달한 사람이 승리합니다.";
+}
 function renderPlayers(){
   setHTML($("players"),state.players.map(p=>`<div class="player-row ${state.started&&state.players[state.turn]?.id===p.id?"active":""} ${p.id===playerId?"me":""}"><i class="dot" style="background:${p.color}"></i><span class="pn">${esc(p.name)}${p.id===playerId?" (나)":""}${p.bankrupt?" · 파산":""} <small class="phase-tag ${p.laps>0?"late":""}">${p.laps>0?"후반전":"전반전"}</small><small class="as">총자산 ${money(p.assets)}</small>${fxTags(p)}</span><span class="cash">${money(p.cash)}</span></div>`).join(""));
+  renderGoal();
   const isHost=state.hostId===playerId;
   setHTML($("lobbyPlayers"),state.players.map(p=>`<div class="lobby-player"><i class="dot" style="background:${p.color}"></i><span class="pname">${state.hostId===p.id?"👑 ":""}${esc(p.name)}${p.id===playerId?" (나)":""}</span>${isHost&&p.id!==playerId&&!state.started?`<button class="kick-btn" data-kick="${esc(p.id)}" data-name="${esc(p.name)}">강퇴</button>`:""}</div>`).join(""));
   $("playerCount").textContent=state.players.length+"/10";$("lobbyCount").textContent=state.players.length+" / 10";
@@ -374,7 +383,7 @@ function renderControls(){
   const pill=$("turnPill");
   pill.textContent=state.gameOver?(state.winnerId?`🏆 ${state.players.find(p=>p.id===state.winnerId)?.name||"플레이어"} 승리`:"게임 종료"):state.started?(myTurn?"🎲 내 차례입니다!":active?`${active.name}님의 차례`:"게임 진행 중"):"게임 대기 중";
   pill.classList.toggle("mine",myTurn&&!state.gameOver);
-  $("centerStatus").textContent=state.gameOver?(state.winnerId?`🏆 ${state.players.find(p=>p.id===state.winnerId)?.name||"플레이어"} 승리!`:"게임 종료"):state.started?(active?`현재 차례: ${active.name}`:"게임 진행 중"):"게임 시작을 기다리는 중";
+  $("centerStatus").textContent=state.gameOver?(state.winnerId?`🏆 ${state.players.find(p=>p.id===state.winnerId)?.name||"플레이어"} 승리!`:"게임 종료"):state.started?(active?`현재 차례: ${active.name} · 🎯 목표 ${goalText(state.goalAssets)}`:"게임 진행 중"):"게임 시작을 기다리는 중";
 }
 function render(){
   if(!state)return;
@@ -464,17 +473,25 @@ $("buyStock").onclick=()=>trade("buy");$("sellStock").onclick=()=>trade("sell");
 $("qtyHeld").onclick=()=>{const q=me()?.stocks?.[selectedStock]||0;if(!q){toast("이 종목은 보유 수량이 없습니다.");return;}$("stockQty").value=Math.min(q,1000);updateTradeInfo();};
 $("qtyMax").onclick=()=>{const st=state?.stocks[selectedStock],m=me();if(!st||!m)return;$("stockQty").value=Math.max(1,Math.min(1000,Math.floor(m.cash/st.price)));updateTradeInfo();};
 $("qty10").onclick=()=>{$("stockQty").value=10;updateTradeInfo();};
+// 보드 확대: 보드 가운데(버튼 제외)를 누르면 보드만 크게, ↩ 돌아가기로 복귀
+let zoomed=false;
+function setZoom(on){
+  zoomed=on;$("zoomBackBtn").classList.toggle("hidden",!on);document.querySelector(".board-wrap").classList.toggle("zoom",on);document.body.classList.toggle("zooming",on);
+  setTimeout(()=>{layoutPawns();if(on){const m=me(),el=m&&tileEls[displayPos[playerId]??m.position];if(el)el.scrollIntoView({block:"center",inline:"center"});}else window.scrollTo(0,0);},60);
+}
+document.querySelector(".board-center").addEventListener("click",e=>{if(zoomed||e.target.closest("button"))return;setZoom(true);});
+$("zoomBackBtn").onclick=()=>setZoom(false);
+$("goalRange").addEventListener("input",()=>{$("goalValue").textContent=goalText(Number($("goalRange").value));});
+$("goalRange").addEventListener("change",()=>socket.emit("setGoal",{goal:Number($("goalRange").value)}));
 // 효과음 켜기/끄기
 function syncSoundButtons(){document.querySelectorAll(".snd-toggle").forEach(b=>{b.textContent=Sound.muted?"🔇":"🔊";b.classList.toggle("off",Sound.muted);});}
 document.querySelectorAll(".snd-toggle").forEach(b=>b.onclick=()=>{Sound.toggle();syncSoundButtons();});syncSoundButtons();
-// 규칙 / 칸 정보 모달, 가로모드 안내
+// 규칙 / 칸 정보 모달
 $("rulesBtn").onclick=()=>$("rulesModal").classList.remove("hidden");$("rulesClose").onclick=()=>$("rulesModal").classList.add("hidden");
 $("rulesModal").addEventListener("click",e=>{if(e.target===$("rulesModal"))$("rulesModal").classList.add("hidden");});
 function closeTileModal(){openTile=null;renderTileModal();}
 $("tileModalClose").onclick=closeTileModal;$("tileModal").addEventListener("click",e=>{if(e.target===$("tileModal"))closeTileModal();});
-document.addEventListener("keydown",e=>{if(confirmResolve){if(e.key==="Escape")closeConfirm(false);else if(e.key==="Enter")closeConfirm(true);return;}if(e.key==="Escape"){closeTileModal();$("rulesModal").classList.add("hidden");if(cardClose)cardClose();if(travelListOpen){travelListOpen=false;render();}}});
-try{if(sessionStorage.getItem("wc_rot")==="1")$("rotateHint").classList.add("hidden");}catch(e){}
-$("rotateHintClose").onclick=()=>{$("rotateHint").classList.add("hidden");try{sessionStorage.setItem("wc_rot","1");}catch(e){}};
+document.addEventListener("keydown",e=>{if(confirmResolve){if(e.key==="Escape")closeConfirm(false);else if(e.key==="Enter")closeConfirm(true);return;}if(e.key==="Escape"){if(zoomed)setZoom(false);closeTileModal();$("rulesModal").classList.add("hidden");if(cardClose)cardClose();if(travelListOpen){travelListOpen=false;render();}}});
 // 화면 크기/회전이 바뀌면 말 위치를 다시 계산
 if(window.ResizeObserver)new ResizeObserver(()=>layoutPawns()).observe($("board"));
 window.addEventListener("orientationchange",()=>setTimeout(layoutPawns,250));
