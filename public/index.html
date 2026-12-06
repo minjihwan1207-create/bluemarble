@@ -2,19 +2,19 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<title>WORLD CAPITAL — 부루마불</title>
-<link rel="stylesheet" href="/css/style.css?v=13">
+<title>부루 뫄블</title>
+<link rel="stylesheet" href="/css/style.css?v=14">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="brand-mark">🌐</span><div><b>WORLD CAPITAL</b><small>10인 온라인 부동산 보드게임</small></div></div>
+  <div class="brand"><span class="brand-mark">🌐</span><div><b>부루뫄블</b><small>10인 온라인 부동산 보드게임</small></div></div>
   <div class="top-actions"><button class="snd-toggle icon-btn" title="효과음 켜기/끄기">🔊</button><span id="roomLabel" class="room-label">공개 대기실</span><span id="connection" class="connection">연결 중</span></div>
 </header>
 <main>
   <section id="joinScreen" class="join-screen">
     <div class="hero">
       <div class="eyebrow">GLOBAL PROPERTY · STOCK MARKET</div>
-      <h1>세계를 사고,<br><em>자산을 키워라.</em></h1>
+      <h1>주식이 있는,<br><em>부루마블</em></h1>
       <p>최대 10명의 플레이어가 도시를 소유하고 투자하는 온라인 보드게임</p>
       <div class="join-form"><input id="nickname" maxlength="12" placeholder="닉네임 입력" value="플레이어"><button id="joinBtn" class="primary">빠른 참가</button></div>
       <div class="join-note">공개 방 중 빈자리가 있는 곳에 자동 참가합니다. 📱 휴대폰은 가로 모드를 권장합니다.</div>
@@ -28,7 +28,7 @@
       <div class="room-join-private"><input id="roomCodeInput" maxlength="6" placeholder="비공개 방 코드"><input id="roomJoinPassword" type="password" placeholder="비밀번호"><button id="joinPrivateBtn">코드로 참가</button></div>
       <div class="room-browser"><div class="room-browser-head"><h3>공개 방 목록</h3><button id="refreshRoomsBtn">새로고침</button></div><div id="roomList" class="room-list"><p class="muted small">공개 방을 불러오는 중...</p></div></div>
     </div>
-    <div class="preview-board"><div class="preview-globe">🌍</div><strong>WORLD<br>CAPITAL</strong><span>BUY · BUILD · INVEST</span></div>
+    <div class="preview-board"><div class="preview-globe">🌍</div><strong>부루<br>뫄블</strong><span>BUY · BUILD · INVEST</span></div>
   </section>
 
   <section id="lobby" class="lobby hidden">
@@ -45,7 +45,7 @@
       <section class="board-wrap">
         <div class="board" id="board">
           <div class="board-center">
-            <div class="center-orbit">✈　🌍　🚢</div><div class="center-title">WORLD<br><em>CAPITAL</em></div>
+            <div class="center-orbit">✈　🌍　🚢</div><div class="center-title">부루<br><em>뫄블</em></div>
             <div class="center-sub">부동산 · 경제 · 투자</div>
             <div class="center-status" id="centerStatus">플레이어 입장을 기다리는 중</div>
             <div class="dice-display" id="diceDisplay">
@@ -91,17 +91,22 @@
   </section>
 </main>
 
-<div id="travelModal" class="modal hidden"><div class="modal-card"><div class="panel-title">🧭 이동 목적지 선택</div><p id="travelMessage" class="panel-hint"></p><div id="travelChoices" class="travel-choices"></div><button id="cancelTravelBtn" class="secondary-button">닫기 (보드에서 직접 눌러 선택할 수도 있어요)</button></div></div>
+<div id="travelModal" class="modal hidden"><div class="modal-card"><div class="panel-title"><span id="travelModalTitle">🧭 이동 목적지 선택</span><span></span></div><p id="travelMessage" class="panel-hint"></p><div id="travelChoices" class="travel-choices"></div><button id="cancelTravelBtn" class="secondary-button">닫기 (보드에서 직접 눌러 선택할 수도 있어요)</button></div></div>
+<div id="pickModal" class="modal hidden"><div class="modal-card"><div class="panel-title"><span id="pickTitle">대상 지정</span><span></span></div><p id="pickMessage" class="panel-hint"></p><div id="pickChoices" class="travel-choices"></div></div></div>
 <div id="tileModal" class="modal hidden"><div class="modal-card"><div class="panel-title"><span id="tileModalTitle"></span><span></span></div><div id="tileModalBody"></div><button id="tileModalClose" class="secondary-button">닫기</button></div></div>
 <div id="rulesModal" class="modal hidden"><div class="modal-card wide"><div class="panel-title"><span>📜 게임 규칙</span><span></span></div>
   <table class="info-table rules-table"><tbody>
     <tr><th>출발지</th><td>통과 시 +500,000원 (한 바퀴를 돌면 후반전 진입)</td></tr>
-    <tr><th>은행</th><td>+90,000원</td></tr>
-    <tr><th>세금</th><td>-120,000원</td></tr>
+    <tr><th>은행</th><td>+100,000원</td></tr>
+    <tr><th>세금</th><td>-150,000원</td></tr>
     <tr><th>사회복지기금</th><td>-90,000원 (기금으로 적립)</td></tr>
-    <tr><th>행운카드</th><td>-120,000 ~ +180,000원</td></tr>
-    <tr><th>황금열쇠</th><td>카드 효과 적용</td></tr>
-    <tr><th>더블</th><td>주사위 두 개가 같으면 이동 후 <b>한 번 더</b> 굴릴 수 있어요. 한 턴에 3번 연속 더블이면 이동하지 못하고 가장 가까운 무인도로 갑니다.</td></tr>
+    <tr><th>행운카드</th><td>-100,000 ~ +200,000원 (무작위)</td></tr>
+    <tr><th>황금열쇠</th><td>카드 효과 적용. <b>카드마다 등장 확률이 달라요</b> (핵·레드존·영구 반값은 아주 드뭅니다)</td></tr>
+    <tr><th>주식 카드</th><td>강제 청산(지정한 사람의 주식 전량 시장가 매도) · 묻지마 투자(무작위 종목 5주 매수) · 맞교환(지정한 사람과 주식 전부 교환) · 나눔(다른 플레이어 한 명마다 내 무작위 종목 1주씩)</td></tr>
+    <tr><th>통행료 카드</th><td>불운의 저주(다음 도시 내가 내는 통행료 ×2) · 통행료 폭등(내 도시 통행료 ×2, 3회) · 통행료 인상(지정한 내 도시 빌딩·호텔 +10%, 최대 +50%) · <b>영구 반값</b>(내가 내는 모든 통행료 ×0.5, 평생)</td></tr>
+    <tr><th>재난 카드</th><td>☠️ 레드존: 무작위 도시가 건물과 함께 소멸(폐허) · ☢️ 핵: 지정한 도시를 파괴해 방사능 땅으로 → 도착하는 사람이 은행에 300,000원 (6라운드 뒤 정화)</td></tr>
+    <tr><th>모 아니면 도</th><td>다음 주사위가 (1·1) 또는 (6·6)으로 고정 (둘 다 더블)</td></tr>
+    <tr><th>더블</th><td>주사위 두 개가 같으면 이동 후 <b>한 번 더</b> 굴릴 수 있어요.</td></tr>
     <tr><th>무인도</th><td>최대 3회 탈출 시도 · 더블이 나오면 즉시 탈출하고, 주사위를 한 번 더 굴려 나온 눈만큼 이동</td></tr>
     <tr><th>뉴스</th><td>뉴스 칸에 도착하면 뉴스 발표 + <b>3턴마다 정기 뉴스</b>가 자동 발표됩니다. 관련 종목 주가가 변동해요.</td></tr>
     <tr><th>우주여행</th><td>보드에서 가고 싶은 도시 칸을 직접 눌러 이동 (목록에서 고를 수도 있어요)</td></tr>
@@ -110,12 +115,13 @@
     <tr><th>통행료</th><td>대지는 기본 통행료, 건물이 있으면 <b>별장 = 별장 건설비 × 1.5 / 빌딩 = 빌딩 건설비 × 2 / 호텔 = 호텔 건설비 × 3</b>. 이동수단 통행료는 기본 × 1.2</td></tr>
     <tr><th>매각</th><td>내 차례에는 도시·건물·이동수단을 자유롭게 매각 가능</td></tr>
     <tr><th>주식</th><td>자기 차례와 관계없이 언제든 거래. 상한가/하한가에 닿으면 다음 턴엔 반드시 반대로 움직입니다.</td></tr>
-    <tr><th>턴 시간</th><td>턴마다 45초 (더블로 한 번 더 굴릴 땐 시간이 조금 연장됩니다)</td></tr>
+    <tr><th>턴 시간</th><td>턴마다 45초. 시간 안에 주사위를 굴리지 않으면 <b>자동으로 굴려집니다</b>. (더블로 한 번 더 굴릴 땐 시간이 조금 연장됩니다)</td></tr>
   </tbody></table>
   <button id="rulesClose" class="secondary-button">닫기</button></div></div>
+<div id="confirmModal" class="modal confirm-modal hidden"><div class="confirm-card" role="dialog" aria-modal="true"><div class="confirm-icon" id="confirmIcon">❓</div><div class="confirm-title" id="confirmTitle">확인</div><div class="confirm-msg" id="confirmMsg"></div><div class="confirm-actions"><button id="confirmCancel" class="secondary-button">취소</button><button id="confirmOk" class="primary">확인</button></div></div></div>
 <div id="turnBanner" class="turn-banner">🎲 내 차례입니다!</div>
 <div id="turnFlash" class="turn-flash"></div>
 <div id="newsPop" class="news-pop"></div>
 <div id="toast" class="toast"></div>
-<script src="/socket.io/socket.io.js"></script><script src="/js/sound.js?v=13"></script><script src="/js/app.js?v=13"></script>
+<script src="/socket.io/socket.io.js"></script><script src="/js/sound.js?v=13"></script><script src="/js/app.js?v=16"></script>
 </body></html>

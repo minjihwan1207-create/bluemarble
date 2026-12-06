@@ -11,14 +11,14 @@
 //
 //  종목을 추가/삭제/이름 변경해도 됩니다. (최대 개수 제한 없음, 화면 목록이 길어지면 스크롤)
 const STOCKS = [
-  { name: "KOREA TECH",  sector: "반도체", price: 72000, volatility: 0.10,  drift: 0.005 },
-  { name: "WORLD BANK",  sector: "금융",   price: 60000, volatility: 0.055, drift: 0.002 },
-  { name: "SKY AIR",     sector: "항공",   price: 51000, volatility: 0.15,  drift: 0.001 },
-  { name: "GLOBAL FOOD", sector: "식품",   price: 57000, volatility: 0.065, drift: 0.003 },
-  { name: "NEXT ENERGY", sector: "에너지", price: 66000, volatility: 0.12,  drift: 0.002 },
-  { name: "META BUILD",  sector: "건설",   price: 63000, volatility: 0.09,  drift: 0.004 },
-  { name: "OCEAN LOGI",  sector: "물류",   price: 54000, volatility: 0.11,  drift: 0.002 },
-  { name: "NOVA BIO",    sector: "바이오", price: 45000, volatility: 0.18,  drift: 0.001 },
+  { name: "엔비디아",  sector: "반도체", price: 72000, volatility: 0.10,  drift: 0.005 },
+  { name: "KB금융은행",  sector: "금융",   price: 60000, volatility: 0.055, drift: 0.002 },
+  { name: "대한항공",     sector: "항공",   price: 51000, volatility: 0.15,  drift: 0.001 },
+  { name: "삼양식품", sector: "식품",   price: 57000, volatility: 0.065, drift: 0.003 },
+  { name: "두산에너빌리티", sector: "에너지", price: 66000, volatility: 0.12,  drift: 0.002 },
+  { name: "현대건설",  sector: "건설",   price: 63000, volatility: 0.09,  drift: 0.004 },
+    { name: "CJ대한통운",  sector: "물류",   price: 54000, volatility: 0.11,  drift: 0.002 },
+    { name: "셀트리온",    sector: "바이오", price: 45000, volatility: 0.18,  drift: 0.001 },
 ];
 
 //  [가격 변동 규칙 SETTINGS]  (턴 종료 때마다 game.js 의 updateStocks 가 사용)

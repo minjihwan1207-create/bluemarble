@@ -25,9 +25,9 @@ const regionColors={"유럽":"#a78bfa","아시아":"#f472b6","북아메리카":"
 const positions=[];for(let c=0;c<16;c++)positions.push([1,c+1]);for(let r=2;r<16;r++)positions.push([r,16]);for(let c=16;c>=1;c--)positions.push([16,c]);for(let r=15;r>=2;r--)positions.push([r,1]);
 const SHORT={"사회복지기금":"기금","황금열쇠":"열쇠","우주여행":"우주","국제철도":"철도","퀸 엘리자베스호":"퀸호","콩코드 여객기":"콩코드","컬럼비아호":"컬럼","행운카드":"행운","출발지":"출발"};
 const shortName=n=>SHORT[n]||(n.length>3?n.slice(0,2):n);
-const TYPE_ICON={start:"🏁",key:"🔑",news:"📰",island:"🏝️",bank:"🏦",tax:"💸",space:"🚀",fund:"🤝",chance:"🍀"};
+const TYPE_ICON={start:"🏁",key:"🔑",news:"📰",island:"🏝️",bank:"🏦",tax:"💸",space:"🚀",fund:"🤝",chance:"🍀",redzone:"☠️",radiation:"☢️"};
 const TRANSPORT_ICON={concorde:"✈️",queen:"🚢",columbia:"🚀",rail:"🚆"};
-const TYPE_SUB={start:"월급",key:"황금열쇠",news:"뉴스",island:"대기",bank:"보너스",tax:"납부",space:"우주여행",fund:"기금",chance:"랜덤"};
+const TYPE_SUB={start:"월급",key:"황금열쇠",news:"뉴스",island:"대기",bank:"보너스",tax:"납부",space:"우주여행",fund:"기금",chance:"랜덤",redzone:"폐허",radiation:"30만"};
 const BUILD_NAMES=["별장","빌딩","호텔"],BUILD_ICONS=["🏠","🏢","🏨"],BUILD_KEYS=["villa","building","hotel"];
 const PIPS={0:[],1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
 
@@ -62,7 +62,7 @@ function tileHTML(t){
 function renderBoard(){
   const board=$("board");if(!state)return;
   const choice=myChoice(),eligible=choice&&!busy?new Set(choice.choices.map(c=>c.index)):null;
-  const sig=JSON.stringify([state.id,playerId,state.tiles.map(t=>[t.owner,t.buildings,t.price]),state.players.map(p=>p.color),eligible?[...eligible]:null,travelPick]);
+  const sig=JSON.stringify([state.id,playerId,state.tiles.map(t=>[t.type,t.owner,t.buildings,t.price,t.nukedBy]),state.players.map(p=>p.color),eligible?[...eligible]:null,travelPick]);
   if(sig!==lastBoardSig||tileEls.length!==state.tiles.length){
     lastBoardSig=sig;
     board.querySelectorAll(".tile").forEach(e=>e.remove());tileEls=[];
@@ -78,7 +78,7 @@ function renderBoard(){
 }
 function onTileClick(i){
   const choice=myChoice();
-  if(choice&&!busy){if(choice.choices.some(c=>c.index===i)){travelPick=i;Sound.play("click");render();return;}toast("이 이동수단으로는 갈 수 없는 칸입니다. 반짝이는 칸을 눌러 주세요.");return;}
+  if(choice&&!busy&&choice.kind!=="pickPlayer"){if(choice.choices.some(c=>c.index===i)){travelPick=i;Sound.play("click");render();return;}toast(choice.kind==="pickTile"?"지정할 수 없는 칸입니다. 반짝이는 칸을 눌러 주세요.":"이 이동수단으로는 갈 수 없는 칸입니다. 반짝이는 칸을 눌러 주세요.");return;}
   openTile=i;renderTileModal();
 }
 // 내 차례일 때, 내 말이 서 있는 칸을 반짝이게 한다.
@@ -134,7 +134,6 @@ async function settlePositions(){for(const p of state.players){if(p.bankrupt)con
 function setDie(el,n){const k=n+"";if(el.dataset.v===k)return;el.dataset.v=k;const on=PIPS[n]||[];el.innerHTML=Array.from({length:9},(_,i)=>`<i class="pip${on.includes(i)?" on":""}"></i>`).join("");}
 function setDice(a,b){setDie($("die1"),a);setDie($("die2"),b);}
 function diceInfoHTML(r){
-  if(r.tripleDouble)return `${r.a} + ${r.b} <span class="dbl">3연속 더블!</span> 🏝 무인도로…`;
   if(r.jailRoll)return `🏝 ${r.a} · ${r.b} — ${r.double?"더블! 탈출 성공":"탈출 실패"}`;
   return `${r.escapeDice?`🔓 탈출 더블 ${r.escapeDice.a}·${r.escapeDice.b} → 이동 굴림 `:""}${r.a} + ${r.b} = <b>${r.a+r.b}</b>${r.double?'<span class="dbl">DOUBLE!</span>':""}`;
 }
@@ -206,22 +205,23 @@ async function myTurnAlert(){
 }
 
 /* ───────── 칸 정보 모달 ───────── */
-const TILE_INFO={start:"출발지를 통과할 때마다 +500,000원. 한 바퀴를 돌면 후반전에 들어서서 건물을 지을 수 있습니다.",bank:"도착하면 +90,000원을 받습니다.",tax:"도착하면 -120,000원을 납부합니다.",fund:"도착하면 90,000원을 사회복지기금으로 냅니다. 황금열쇠의 기금 배당 카드로 누적액을 받을 수 있습니다.",chance:"도착하면 -120,000원 ~ +180,000원 사이의 행운 이벤트가 일어납니다.",key:"도착하면 황금열쇠 카드를 한 장 뽑아 효과를 적용합니다.",island:"도착하면 무인도에 갇힙니다. 최대 3회 탈출을 시도할 수 있고, 더블이 나오면 즉시 탈출한 뒤 주사위를 한 번 더 굴려 나온 눈만큼 이동합니다.",news:"도착하면 무작위 뉴스가 발표되고, 관련 종목의 주가가 변동합니다. (3턴마다 정기 뉴스도 자동 발표)",space:"도착하면 보드에서 원하는 도시 칸을 눌러 이동할 수 있습니다."};
+const TILE_INFO={start:"출발지를 통과할 때마다 +500,000원. 한 바퀴를 돌면 후반전에 들어서서 건물을 지을 수 있습니다.",bank:"도착하면 +100,000원을 받습니다.",tax:"도착하면 -150,000원을 납부합니다.",fund:"도착하면 90,000원을 사회복지기금으로 냅니다. 황금열쇠의 기금 배당 카드로 누적액을 받을 수 있습니다.",chance:"도착하면 -100,000원 ~ +200,000원 사이의 행운 이벤트가 일어납니다.",key:"도착하면 황금열쇠 카드를 한 장 뽑아 효과를 적용합니다.",island:"도착하면 무인도에 갇힙니다. 최대 3회 탈출을 시도할 수 있고, 더블이 나오면 즉시 탈출한 뒤 주사위를 한 번 더 굴려 나온 눈만큼 이동합니다.",news:"도착하면 무작위 뉴스가 발표되고, 관련 종목의 주가가 변동합니다. (3턴마다 정기 뉴스도 자동 발표)",space:"도착하면 보드에서 원하는 도시 칸을 눌러 이동할 수 있습니다.",redzone:"레드존 카드로 도시가 건물과 함께 사라진 자리입니다. 영구적인 폐허이며 도착해도 아무 일도 일어나지 않습니다.",radiation:"핵 공격으로 도시와 건물이 모두 파괴된 방사능 땅입니다. 도착하면 은행에 300,000원을 냅니다. (핵을 쏜 사람도 예외 없음) 시간이 지나면 정화되어 다시 빈 도시가 됩니다."};
 function ownerLabel(t){if(!t.owner)return"소유자 없음";const o=state.players.find(p=>p.id===t.owner);return`<i class="dot" style="background:${o?.color||"#fff"}"></i>${esc(o?.name||"플레이어")}${o?.id===playerId?" (나)":""}`;}
 function renderTileModal(){
   const m=$("tileModal");if(openTile===null||!state||!state.tiles[openTile]){m.classList.add("hidden");return;}
   const t=state.tiles[openTile];m.classList.remove("hidden");let body="";
   if(t.type==="city"){const f=flagsOf(t),tier=t.tier??bcount(t),tt=t.tollTable||[t.toll,t.toll,t.toll,t.toll];
-    body=`<div class="info-row"><span>지역</span><b>${esc(t.region)}</b></div><div class="info-row"><span>소유자</span><b>${ownerLabel(t)}</b></div><div class="info-row"><span>구매가</span><b>${money(t.price)}</b></div><div class="info-row"><span>현재 통행료</span><b class="gold">${money(tt[tier])}</b></div>
+    body=`<div class="info-row"><span>지역</span><b>${esc(t.region)}</b></div><div class="info-row"><span>소유자</span><b>${ownerLabel(t)}</b></div><div class="info-row"><span>구매가</span><b>${money(t.price)}</b></div><div class="info-row"><span>현재 통행료</span><b class="gold">${money(tt[tier])}</b></div>${t.tollBoost>0?`<div class="info-row"><span>통행료 인상</span><b class="gold">빌딩·호텔 +${Math.round(t.tollBoost*100)}%</b></div>`:""}
     <table class="info-table"><thead><tr><th>단계</th><th>건설 비용</th><th>완성 시 통행료</th></tr></thead><tbody><tr class="${tier===0?"now":""}"><td>대지 (건물 없음)</td><td>-</td><td>${money(tt[0])}</td></tr>${BUILD_NAMES.map((n,i)=>`<tr class="${tier===i+1?"now":""}"><td>${f[i]?"✔ ":""}${n}</td><td>${money(t.buildCost*(i+1))}</td><td>${money(tt[i+1])}</td></tr>`).join("")}</tbody></table><p class="panel-hint">통행료 = 그 단계 건설비 × (별장 1.5 / 빌딩 2 / 호텔 3). 건물은 후반전에 내 말이 그 도시 위에 있을 때만 지을 수 있어요.</p>`;
   }else if(t.type==="transport"){body=`<div class="info-row"><span>소유자</span><b>${ownerLabel(t)}</b></div><div class="info-row"><span>구매가</span><b>${money(t.price)}</b></div><div class="info-row"><span>통행료</span><b class="gold">${money(t.toll)}</b></div><p class="panel-hint">${esc(t.description||"")}</p>`;
-  }else{body=`<p class="panel-hint tile-desc">${TILE_INFO[t.type]||""}</p>`;if(t.type==="fund")body+=`<div class="info-row"><span>현재 누적 기금</span><b>${money(state.fund)}</b></div>`;if(t.type==="news"&&state.lastNews)body+=`<div class="news-banner">📰 ${esc(state.lastNews.text)}<small>${esc(state.lastNews.summary||"")}</small></div>`;}
+  }else{body=`<p class="panel-hint tile-desc">${TILE_INFO[t.type]||""}</p>`;if(t.type==="radiation"){const o=state.players.find(p=>p.id===t.nukedBy);body+=`<div class="info-row"><span>핵 발사자</span><b>${esc(o?.name||"-")}</b></div><div class="info-row"><span>피폭 비용</span><b class="gold">${money(300000)}</b></div>${t.radiationRoundsLeft?`<div class="info-row"><span>정화까지</span><b>약 ${t.radiationRoundsLeft}라운드</b></div>`:""}`;}if(t.type==="fund")body+=`<div class="info-row"><span>현재 누적 기금</span><b>${money(state.fund)}</b></div>`;if(t.type==="news"&&state.lastNews)body+=`<div class="news-banner">📰 ${esc(state.lastNews.text)}<small>${esc(state.lastNews.summary||"")}</small></div>`;}
   $("tileModalTitle").textContent=t.name;$("tileModalBody").innerHTML=body;
 }
 
 /* ───────── 플레이어 / 대기실 ───────── */
+function fxTags(p){const t=[p.halfToll?"💰통행료 영구 반값":"",p.doubleTollCharges>0?`📈내 도시 통행료×2 (${p.doubleTollCharges}회)`:"",p.nextCityDouble?"😈다음 도시 통행료×2":"",p.allOrNothing?"🎰모 아니면 도":""].filter(Boolean);return t.length?`<small class="fx-tags">${t.map(x=>`<span>${x}</span>`).join("")}</small>`:"";}
 function renderPlayers(){
-  setHTML($("players"),state.players.map(p=>`<div class="player-row ${state.started&&state.players[state.turn]?.id===p.id?"active":""} ${p.id===playerId?"me":""}"><i class="dot" style="background:${p.color}"></i><span class="pn">${esc(p.name)}${p.id===playerId?" (나)":""}${p.bankrupt?" · 파산":""} <small class="phase-tag ${p.laps>0?"late":""}">${p.laps>0?"후반전":"전반전"}</small><small class="as">총자산 ${money(p.assets)}</small></span><span class="cash">${money(p.cash)}</span></div>`).join(""));
+  setHTML($("players"),state.players.map(p=>`<div class="player-row ${state.started&&state.players[state.turn]?.id===p.id?"active":""} ${p.id===playerId?"me":""}"><i class="dot" style="background:${p.color}"></i><span class="pn">${esc(p.name)}${p.id===playerId?" (나)":""}${p.bankrupt?" · 파산":""} <small class="phase-tag ${p.laps>0?"late":""}">${p.laps>0?"후반전":"전반전"}</small><small class="as">총자산 ${money(p.assets)}</small>${fxTags(p)}</span><span class="cash">${money(p.cash)}</span></div>`).join(""));
   const isHost=state.hostId===playerId;
   setHTML($("lobbyPlayers"),state.players.map(p=>`<div class="lobby-player"><i class="dot" style="background:${p.color}"></i><span class="pname">${state.hostId===p.id?"👑 ":""}${esc(p.name)}${p.id===playerId?" (나)":""}</span>${isHost&&p.id!==playerId&&!state.started?`<button class="kick-btn" data-kick="${esc(p.id)}" data-name="${esc(p.name)}">강퇴</button>`:""}</div>`).join(""));
   $("playerCount").textContent=state.players.length+"/10";$("lobbyCount").textContent=state.players.length+" / 10";
@@ -297,25 +297,42 @@ function renderSell(){
   }
   const box=$("debtAssets");const st=box.scrollTop;
   box.innerHTML=actions.length?actions.join(""):`<p class="muted small">${debt?"정리할 자산이 없습니다. 파산 처리됩니다.":"매각할 도시·건물·이동수단이 없습니다."}</p>`;box.scrollTop=st;
-  box.querySelectorAll("button").forEach(b=>b.onclick=()=>{if(!debt&&!confirm(`${b.dataset.label}\n정말 매각할까요?`))return;socket.emit("sellAsset",{kind:b.dataset.kind,index:b.dataset.index,stockId:b.dataset.stock,quantity:b.dataset.qty,buildingType:b.dataset.building});});
+  box.querySelectorAll("button").forEach(b=>b.onclick=async()=>{if(!debt&&!(await askConfirm({icon:"💰",title:"자산 매각",message:`<b>${esc(b.dataset.label)}</b><br>정말 매각할까요?`,okText:"매각",danger:true})))return;socket.emit("sellAsset",{kind:b.dataset.kind,index:b.dataset.index,stockId:b.dataset.stock,quantity:b.dataset.qty,buildingType:b.dataset.building});});
 }
 function renderLog(){if(busy&&logInit)return;logInit=true;setHTML($("gameLog"),state.log.map(x=>`<div class="log-item">${esc(x)}</div>`).join(""));}
 
 /* ───────── 우주여행 / 이동 목적지 선택 (보드 칸을 직접 눌러서) ───────── */
+const PICK_LABEL={travel:"이동 확정",nuke:"☢️ 핵 발사 확정",tollUp:"💹 통행료 인상 확정"};
+const PICK_TITLE={travel:"🧭 이동 목적지 선택",nuke:"☢️ 핵 발사 대상 선택",tollUp:"💹 통행료를 올릴 도시 선택"};
+const PICK_HINT={travel:"목적지",nuke:"핵을 발사할 도시",tollUp:"통행료를 올릴 내 도시"};
 function renderTravel(){
   const choice=myChoice(),banner=$("travelBanner"),modal=$("travelModal"),active=!!choice&&!busy;
-  document.body.classList.toggle("choosing",active);
-  if(!active){banner.classList.add("hidden");modal.classList.add("hidden");if(!choice){travelPick=null;lastChoiceKey=null;travelListOpen=false;}return;}
-  const key=choice.transportId+"|"+choice.message;if(key!==lastChoiceKey){lastChoiceKey=key;travelPick=null;travelListOpen=false;}
+  const playerPick=active&&choice.kind==="pickPlayer",tilePick=active&&!playerPick;
+  document.body.classList.toggle("choosing",tilePick);
+  renderPickModal(playerPick?choice:null);
+  if(!tilePick){banner.classList.add("hidden");modal.classList.add("hidden");if(!choice){travelPick=null;lastChoiceKey=null;travelListOpen=false;}return;}
+  const mode=choice.kind==="pickTile"?choice.action:"travel";
+  const key=mode+"|"+(choice.transportId||"")+"|"+choice.message;if(key!==lastChoiceKey){lastChoiceKey=key;travelPick=null;travelListOpen=false;}
   banner.classList.remove("hidden");
   const pickName=travelPick!==null?state.tiles[travelPick]?.name:null;
-  $("travelBannerMsg").innerHTML=`${esc(choice.message)}<br>${pickName?`📍 <b>${esc(pickName)}</b> 선택됨 — <b>이동 확정</b>을 눌러 주세요`:"👆 보드에서 반짝이는 도시 칸을 눌러 목적지를 고르세요"}`;
+  $("travelBannerMsg").innerHTML=`${esc(choice.message)}<br>${pickName?`📍 <b>${esc(pickName)}</b> 선택됨 — <b>${PICK_LABEL[mode]}</b> 버튼을 눌러 주세요`:mode==="travel"?"👆 보드에서 반짝이는 도시 칸을 눌러 목적지를 고르세요":`👆 보드에서 반짝이는 칸을 눌러 ${PICK_HINT[mode]} 하나를 고르세요`}`;
+  $("travelConfirmBtn").textContent=PICK_LABEL[mode];
   $("travelConfirmBtn").disabled=travelPick===null;
+  $("travelModalTitle").textContent=PICK_TITLE[mode];
   modal.classList.toggle("hidden",!travelListOpen);
   if(travelListOpen){$("travelMessage").textContent=choice.message;
     $("travelChoices").innerHTML=choice.choices.map(c=>`<button data-destination="${c.index}"><b>${esc(c.name)}</b><small>${esc(c.region)}</small></button>`).join("");
     $("travelChoices").querySelectorAll("button").forEach(b=>b.onclick=()=>{travelPick=Number(b.dataset.destination);travelListOpen=false;render();});}
 }
+// 황금열쇠: 주식 청산/맞교환 대상 플레이어를 고르는 창
+function renderPickModal(choice){
+  const modal=$("pickModal");if(!choice){modal.classList.add("hidden");return;}
+  modal.classList.remove("hidden");const swap=choice.action==="swap",m=me();
+  $("pickTitle").textContent=swap?"🔄 주식 맞교환 상대 지정":"💥 주식 강제 청산 대상 지정";
+  $("pickMessage").innerHTML=swap?`${esc(choice.message)}<br><small>내 주식: ${m?holdingText(m):""}</small>`:esc(choice.message);
+  setHTML($("pickChoices"),choice.players.map(p=>`<button data-target="${esc(p.id)}"><b><i class="dot" style="background:${esc(p.color)}"></i> ${esc(p.name)}</b><small>${p.stockCount>0?`보유 주식 ${p.stockCount}주 · 평가 ${money(p.stockValue)}`:"보유 주식 없음"}</small></button>`).join(""));
+}
+function holdingText(m){const n=Object.values(m.stocks||{}).reduce((s,q)=>s+(q>0?q:0),0),v=Object.entries(m.stocks||{}).reduce((s,[id,q])=>s+(q>0?(state.stocks[+id]?.price||0)*q:0),0);return n>0?`${n}주 · 평가 ${money(v)}`:"없음";}
 
 /* ───────── 컨트롤 / 타이머 / 전체 렌더 ───────── */
 function renderControls(){
@@ -350,6 +367,21 @@ function renderTimer(){
 }
 setInterval(renderTimer,250);
 
+/* ───────── 게임 안 확인 창 (브라우저 기본 confirm 대신) ───────── */
+let confirmResolve=null;
+function askConfirm({icon="❓",title="확인",message="",okText="확인",cancelText="취소",danger=false}={}){
+  return new Promise(resolve=>{
+    if(confirmResolve)confirmResolve(false);
+    confirmResolve=resolve;
+    $("confirmIcon").textContent=icon;$("confirmTitle").textContent=title;$("confirmMsg").innerHTML=message;
+    const ok=$("confirmOk");ok.textContent=okText;ok.classList.toggle("danger",danger);$("confirmCancel").textContent=cancelText;
+    $("confirmModal").classList.remove("hidden");Sound.play("click");ok.focus();
+  });
+}
+function closeConfirm(v){$("confirmModal").classList.add("hidden");const r=confirmResolve;confirmResolve=null;if(r)r(v);}
+$("confirmOk").onclick=()=>closeConfirm(true);$("confirmCancel").onclick=()=>closeConfirm(false);
+$("confirmModal").addEventListener("click",e=>{if(e.target===$("confirmModal"))closeConfirm(false);});
+
 /* ───────── 소켓 이벤트 ───────── */
 function showScreen(name){
   $("joinScreen").classList.toggle("hidden",name!=="join");$("lobby").classList.toggle("hidden",name!=="lobby");$("gameScreen").classList.toggle("hidden",name!=="game");
@@ -381,12 +413,18 @@ $("roomVisibility").onchange=()=>{$("roomPassword").disabled=$("roomVisibility")
 $("joinPrivateBtn").onclick=()=>socket.emit("joinRoom",{roomId:$("roomCodeInput").value,name:$("nickname").value,password:$("roomJoinPassword").value});
 $("refreshRoomsBtn").onclick=()=>socket.emit("listRooms");
 $("startBtn").onclick=()=>{if(!socket.connected){toast("서버 연결이 끊겼습니다.");return;}socket.emit("startGame",result=>{if(!result?.ok&&result?.message)toast(result.message);});};
-$("lobbyPlayers").onclick=e=>{const b=e.target.closest("[data-kick]");if(!b)return;if(confirm(`${b.dataset.name}님을 강퇴할까요?`))socket.emit("kickPlayer",{targetId:b.dataset.kick});};
+$("lobbyPlayers").onclick=async e=>{const b=e.target.closest("[data-kick]");if(!b)return;if(await askConfirm({icon:"🚪",title:"플레이어 강퇴",message:`<b>${b.dataset.name}</b>님을 이 방에서 내보낼까요?`,okText:"강퇴",danger:true}))socket.emit("kickPlayer",{targetId:b.dataset.kick});};
 $("rollBtn").onclick=()=>socket.emit("roll");
 $("buyBtn").onclick=()=>socket.emit("buyProperty");
 $("endBtn").onclick=()=>socket.emit("endTurn");
 $("buildBtn").onclick=()=>socket.emit("buildProperty");
-$("travelConfirmBtn").onclick=()=>{if(travelPick===null)return;const t=travelPick;travelPick=null;socket.emit("chooseDestination",{tileIndex:t});};
+$("travelConfirmBtn").onclick=async()=>{if(travelPick===null)return;const c=myChoice(),t=travelPick;
+  if(c&&c.kind==="pickTile"){
+    if(c.action==="nuke"&&!(await askConfirm({icon:"☢️",title:"핵 발사",message:`<b>${esc(state.tiles[t]?.name)}</b>에 핵을 발사할까요?<br>도시와 건물이 모두 파괴되고 방사능 땅이 됩니다.`,okText:"발사",danger:true})))return;
+    travelPick=null;socket.emit("resolveChoice",{tileIndex:t});return;}
+  travelPick=null;socket.emit("chooseDestination",{tileIndex:t});};
+$("pickChoices").addEventListener("click",async e=>{const b=e.target.closest("[data-target]");if(!b)return;const c=myChoice();if(!c||c.kind!=="pickPlayer")return;const nm=b.querySelector("b")?.textContent.trim()||"";
+  if(await askConfirm({icon:c.action==="swap"?"🔄":"💥",title:c.action==="swap"?"주식 맞교환":"주식 강제 청산",message:`<b>${esc(nm)}</b>님을 지정할까요?`,okText:"지정",danger:true}))socket.emit("resolveChoice",{targetId:b.dataset.target});});
 $("travelListBtn").onclick=()=>{travelListOpen=true;render();};
 $("cancelTravelBtn").onclick=()=>{travelListOpen=false;render();};
 // 주식: 고른 종목은 상태가 갱신(턴 변경 포함)되어도 유지된다.
@@ -407,7 +445,7 @@ $("rulesBtn").onclick=()=>$("rulesModal").classList.remove("hidden");$("rulesClo
 $("rulesModal").addEventListener("click",e=>{if(e.target===$("rulesModal"))$("rulesModal").classList.add("hidden");});
 function closeTileModal(){openTile=null;renderTileModal();}
 $("tileModalClose").onclick=closeTileModal;$("tileModal").addEventListener("click",e=>{if(e.target===$("tileModal"))closeTileModal();});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeTileModal();$("rulesModal").classList.add("hidden");if(travelListOpen){travelListOpen=false;render();}}});
+document.addEventListener("keydown",e=>{if(confirmResolve){if(e.key==="Escape")closeConfirm(false);else if(e.key==="Enter")closeConfirm(true);return;}if(e.key==="Escape"){closeTileModal();$("rulesModal").classList.add("hidden");if(travelListOpen){travelListOpen=false;render();}}});
 try{if(sessionStorage.getItem("wc_rot")==="1")$("rotateHint").classList.add("hidden");}catch(e){}
 $("rotateHintClose").onclick=()=>{$("rotateHint").classList.add("hidden");try{sessionStorage.setItem("wc_rot","1");}catch(e){}};
 // 화면 크기/회전이 바뀌면 말 위치를 다시 계산

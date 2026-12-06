@@ -22,40 +22,114 @@
 //  (쉼표 , 빼먹지 않기!)
 const NEWS = [
   { text: "반도체 수출이 사상 최대치를 기록했습니다!",
-    effects: [{ stock: "KOREA TECH", pct: 0.12 }] },
+        effects: [{ stock: "엔비디아", pct: 0.15 }] },
+    {
+        text: "AI의 발전으로 반도체 수출이 크게 증가했습니다!",
+        effects: [{ stock: "엔비디아", pct: 0.10 }]
+    },
 
   { text: "대형 해킹 사고로 반도체 공장 가동이 중단되었습니다.",
-    effects: [{ stock: "KOREA TECH", pct: -0.12 }] },
+      effects: [{ stock: "엔비디아", pct: -0.12 }]
+    },
+    {
+        text: "CEO의 불륜으로 엔비디아의 주가가 크게 하락했습니다.",
+        effects: [{ stock: "엔비디아", pct: -0.2 }]
+    },
+
+    {
+        text: "민생지원금 지급으로 KB금융은행의 주가가 소폭 상승했습니다!",
+        effects: [{ stock: "KB금융은행", pct: 0.06 }]
+    },
+
+    {
+        text: "대출 규제 강화로 KB금융은행의 주가가 하락했습니다.",
+        effects: [{ stock: "KB금융은행", pct: -0.08 }]
+    },
+
+    {
+        text: "원자재 가격 상승으로 건설 비용이 증가했습니다.",
+        effects: [{ stock: "현대건설", pct: -0.10 }]
+    },
+
+    {
+        text: "중앙은행이 기준금리를 인상했습니다. 금융·건설 업종이 들썩입니다.",
+        effects: [{ stock: "KB금융은행", pct: +0.05 }, { stock: "현대건설", pct: -0.10 }]
+    },
 
   { text: "중앙은행이 기준금리를 인하했습니다. 금융·건설 업종이 들썩입니다.",
-    effects: [{ stock: "WORLD BANK", pct: -0.05 }, { stock: "META BUILD", pct: 0.10 }] },
+      effects: [{ stock: "KB금융은행", pct: -0.05 }, { stock: "현대건설", pct: 0.10 }] },
 
   { text: "국제 유가가 폭등했습니다. 항공사는 울상, 에너지 기업은 웃습니다.",
-    effects: [{ stock: "SKY AIR", pct: -0.14 }, { stock: "NEXT ENERGY", pct: 0.13 }] },
+      effects: [{ stock: "대한항공", pct: -0.14 }, { stock: "두산에너빌리티", pct: 0.13 }] },
 
   { text: "해외여행 수요가 폭발하며 항공권이 매진되었습니다.",
-    effects: [{ stock: "SKY AIR", pct: 0.15 }] },
+        effects: [{ stock: "대한항공", pct: 0.15 }]
+    },
+
+    {
+        text: "물류 수요 증가로 항공 화물과 물류 매출이 증가했습니다.",
+        effects: [{ stock: "대한항공", pct: 0.13 }, { stock: "CJ대한통운", pct: 0.10 }]
+    },
+
+    {
+        text: "전염병 확산으로 여행 수요가 크게 하락했습니다.",
+        effects: [{ stock: "대한항공", pct: -0.20 }]
+    },
 
   { text: "세계적인 흉작으로 식품 가격이 급등했습니다.",
-    effects: [{ stock: "GLOBAL FOOD", pct: 0.10 }] },
+        effects: [{ stock: "삼양식품", pct: 0.10 }]
+    },
+
+    {
+        text: "해외 수출 증가로 삼양식품의 주가가 상승했습니다.",
+        effects: [{ stock: "삼양식품", pct: 0.08 }]
+    },
 
   { text: "식품 안전 문제가 발견되어 대규모 리콜이 발표되었습니다.",
-    effects: [{ stock: "GLOBAL FOOD", pct: -0.11 }] },
+        effects: [{ stock: "삼양식품", pct: -0.11 }]
+    },
+
+    {
+        text: "국제 곡물 가격 상승으로 원재료 구매 비용이 증가했습니다.",
+        effects: [{ stock: "삼양식품", pct: -0.06 }]
+    },
 
   { text: "신재생 에너지 보조금이 확대됩니다.",
-    effects: [{ stock: "NEXT ENERGY", pct: 0.12 }] },
+        effects: [{ stock: "두산에너빌리티", pct: 0.12 }]
+    },
+
+    {
+        text: "환경 규제 강화로 화석 연료의 비용이 증가했습니다!.",
+        effects: [{ stock: "두산에너빌리티", pct: -0.10 }]
+    },
+
+    {
+        text: "원전 계약 지연으로 두산에너빌리티가 하락했습니다.",
+        effects: [{ stock: "두산에너빌리티", pct: -0.08 }]
+    },
 
   { text: "대규모 신도시 개발 계획이 발표되었습니다.",
-    effects: [{ stock: "META BUILD", pct: 0.13 }, { stock: "OCEAN LOGI", pct: 0.05 }] },
+        effects: [{ stock: "현대건설", pct: 0.13 }, { stock: "CJ대한통운", pct: 0.08 }]
+    },
+
+    {
+        text: "FDA 승인으로 미국 시장에서 의약품 판매 가능성 확대되었습니다!",
+        effects: [{ stock: "셀트리온", pct: 0.12 }]
+    },
+
+    {
+        text: "특허가 만료되어 경쟁 제품 출현 가능성이 높아졌습니다.",
+        effects: [{ stock: "셀트리온", pct: -0.08 }]
+    },
 
   { text: "항만 파업으로 물류 대란이 발생했습니다.",
-    effects: [{ stock: "OCEAN LOGI", pct: -0.13 }] },
+      effects: [{ stock: "CJ대한통운", pct: -0.13 }] },
 
   { text: "신약 임상 3상 성공! 바이오 업종이 급등합니다.",
-    effects: [{ stock: "NOVA BIO", pct: 0.18 }] },
+      effects: [{ stock: "셀트리온", pct: 0.18 }] },
 
   { text: "신약 임상 실패 소식에 바이오 주가가 폭락했습니다.",
-    effects: [{ stock: "NOVA BIO", pct: -0.16 }] },
+      effects: [{ stock: "셀트리온", pct: -0.16 }] },
 
   { text: "글로벌 경기 호황! 모든 종목이 오릅니다.",
     effects: [{ all: true, pct: 0.06 }] },

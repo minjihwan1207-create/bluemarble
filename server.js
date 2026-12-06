@@ -2,9 +2,15 @@ const express=require("express");
 const http=require("http");
 const {Server}=require("socket.io");
 const crypto=require("crypto");
-const {makePlayer,makeRoom,addLog,updateStocks,drawNews,tollFor,buildingValue,publicState,roomSummary,buildingFlags,START_BONUS,TURN_MS,MAX_PLAYERS,NEWS_EVERY_TURNS}=require("./server/game");
+const {createGolden}=require("./server/golden");
+const {makePlayer,NUKE_FEE,makeRoom,addLog,updateStocks,drawNews,tollFor,buildingValue,publicState,roomSummary,buildingFlags,START_BONUS,TURN_MS,MAX_PLAYERS,NEWS_EVERY_TURNS}=require("./server/game");
 const app=express(),server=http.createServer(app),io=new Server(server,{cors:{origin:true}});
 app.use(express.static("public"));app.get("/health",(req,res)=>res.json({ok:true,service:"world-capital"}));
+// ── 칸 금액 / 시간 설정 (여기 숫자만 고치면 바뀝니다) ─────────────────
+const BANK_BONUS=100000;                 // 은행 칸: 받는 금액
+const TAX_AMOUNT=150000;                 // 세금 칸: 내는 금액
+const CHANCE_MIN=-100000,CHANCE_MAX=200000,CHANCE_STEP=10000;   // 행운카드: 이 범위에서 무작위 (만원 단위)
+const AFTER_AUTO_ROLL_MS=12000;          // 시간 초과로 자동 굴림이 일어난 뒤 구매 등을 할 수 있는 여유 시간
 const rooms=new Map(),socketRoom=new Map();
 const colors=["#ff6b6b","#4dabf7","#ffd43b","#69db7c","#b197fc","#ffa94d","#f06595","#20c997","#a9e34b","#74c0fc"];
 const PORT_CITIES=["런던","리스본","로마","이스탄불","싱가포르","홍콩","시드니","도쿄","타이베이","서울","두바이","케이프타운"];
@@ -52,48 +58,63 @@ async function addPlayer(socket,room,name){
   emitRoomList();
   return true;
 }
-function endTurn(room){if(!room.started||!room.players.length||room.pendingDebt||room.gameOver)return;if(maybeFinish(room))return;room.turn=(room.turn+1)%room.players.length;while(room.players[room.turn]?.bankrupt)room.turn=(room.turn+1)%room.players.length;room.rolled=false;room.escapeRoll=false;room.extraRoll=false;room.doubleCount=0;room.pendingChoice=null;updateStocks(room);room.turnCount=(room.turnCount||0)+1;const periodic=room.turnCount%NEWS_EVERY_TURNS===0?drawNews(room,"periodic"):null;room.turnDeadline=Date.now()+TURN_MS;addLog(room,`${current(room).name}님의 차례입니다. 가상 주식시장이 갱신되었습니다.`);if(periodic)addLog(room,`📰 [정기 뉴스] ${periodic.text}${periodic.summary?` (${periodic.summary})`:""}`);emitRoom(room);}
+function endTurn(room){if(!room.started||!room.players.length||room.pendingDebt||room.gameOver)return;if(maybeFinish(room))return;room.turn=(room.turn+1)%room.players.length;while(room.players[room.turn]?.bankrupt)room.turn=(room.turn+1)%room.players.length;room.rolled=false;room.escapeRoll=false;room.extraRoll=false;room.doubleCount=0;room.pendingChoice=null;updateStocks(room);room.turnCount=(room.turnCount||0)+1;golden.expireRadiation(room);const periodic=room.turnCount%NEWS_EVERY_TURNS===0?drawNews(room,"periodic"):null;room.turnDeadline=Date.now()+TURN_MS;addLog(room,`${current(room).name}님의 차례입니다. 가상 주식시장이 갱신되었습니다.`);if(periodic)addLog(room,`📰 [정기 뉴스] ${periodic.text}${periodic.summary?` (${periodic.summary})`:""}`);emitRoom(room);}
 async function createRoom(socket,{name,title,visibility,password}={}){const vis=visibility==="private"?"private":"public";if(vis==="private"&&String(password||"").trim().length<4){sendNotice(socket,"비공개 방 비밀번호는 4자 이상이어야 합니다.");return;}const id=crypto.randomBytes(3).toString("hex").toUpperCase();const room=makeRoom(id,{title:String(title||"월드 캐피털 방").trim().slice(0,24)||"월드 캐피털 방",visibility:vis,password:vis==="private"?String(password).trim():null});rooms.set(id,room);await addPlayer(socket,room,name);}
 function getTileByName(room,name){return room.tiles.find(t=>t.name===name);}
-function payToll(room,p,tile,amountOverride){const owner=room.players.find(x=>x.id===tile.owner);if(!owner||owner.id===p.id)return;if(p.freePass>0){p.freePass--;addLog(room,`${p.name}님이 우대권을 사용해 ${tile.name} 통행료를 면제받았습니다.`);return;}charge(room,p,amountOverride??tile.toll,owner.id,`${tile.name} 통행료`);}
+// 통행료 납부. 황금열쇠 효과가 겹치면: (내 저주 ×2) × (소유자의 '내 도시 통행료 2배' ×2) × (내 영구 반값 ×0.5)
+function payToll(room,p,tile,amountOverride,{cursed=false}={}){const owner=room.players.find(x=>x.id===tile.owner);if(!owner||owner.id===p.id)return;if(p.freePass>0){p.freePass--;addLog(room,`${p.name}님이 우대권을 사용해 ${tile.name} 통행료를 면제받았습니다.`);return;}
+  let amount=amountOverride??tile.toll;const notes=[];
+  if(tile.type==="city"&&cursed){amount*=2;notes.push("😈 불운의 저주 ×2");}
+  if(tile.type==="city"&&owner.doubleTollCharges>0){owner.doubleTollCharges--;amount*=2;notes.push(`📈 ${owner.name}님의 도시 통행료 2배(남은 ${owner.doubleTollCharges}회)`);}
+  if(p.halfToll){amount/=2;notes.push("💰 영구 반값 ×0.5");}
+  amount=Math.round(amount);
+  if(notes.length)addLog(room,`${tile.name} 통행료 보정: ${notes.join(" · ")} → ${amount.toLocaleString()}원`);
+  charge(room,p,amount,owner.id,`${tile.name} 통행료`);}
 function resolveLanding(room,p,{skipPurchase=false}={}){const tile=room.tiles[p.position];if(!tile)return;
   if(tile.type==="city"){
-    if(tile.owner&&tile.owner!==p.id)payToll(room,p,tile,tollFor(tile));
+    const cursed=!!p.nextCityDouble;p.nextCityDouble=false;   // '불운의 저주'는 다음에 도착한 도시 한 곳에서 소모된다
+    if(cursed&&(!tile.owner||tile.owner===p.id))addLog(room,`😈 ${p.name}님의 불운의 저주가 ${tile.name}에서 아무 효과 없이 사라졌습니다.`);
+    if(tile.owner&&tile.owner!==p.id)payToll(room,p,tile,tollFor(tile),{cursed});
     else if(!tile.owner)addLog(room,`${p.name}님이 빈 도시 ${tile.name}에 도착했습니다. 구매 버튼으로 소유할 수 있습니다.`);
     else addLog(room,`${p.name}님이 자신의 도시 ${tile.name}에 도착했습니다.`);
   }else if(tile.type==="transport"){
     if(tile.owner&&tile.owner!==p.id)payToll(room,p,tile);
     else if(!tile.owner)addLog(room,`${p.name}님이 ${tile.name}에 도착했습니다. 구매 버튼으로 소유할 수 있습니다.`);
     else addLog(room,`${p.name}님이 자신이 소유한 ${tile.name}에 도착했습니다.`);
-  }else if(tile.type==="tax"){charge(room,p,120000,null,"세금");addLog(room,`${p.name}님이 세금을 납부했습니다.`);}
-  else if(tile.type==="bank"){p.cash+=90000;addLog(room,`${p.name}님이 은행 보너스 90,000원을 받았습니다.`);}
+  }else if(tile.type==="tax"){charge(room,p,TAX_AMOUNT,null,"세금");}
+  else if(tile.type==="bank"){p.cash+=BANK_BONUS;addLog(room,`${p.name}님이 은행 보너스 ${BANK_BONUS.toLocaleString()}원을 받았습니다.`);}
   else if(tile.type==="fund"){charge(room,p,90000,null,"사회복지기금");room.fund+=90000;addLog(room,`${p.name}님이 사회복지기금에 기부했습니다. 누적 기금 ${room.fund.toLocaleString()}원.`);}
-  else if(tile.type==="chance"){const amount=[-120000,-60000,60000,120000,180000][Math.floor(Math.random()*5)];if(amount<0)charge(room,p,-amount,null,"행운 이벤트 비용");else p.cash+=amount;addLog(room,`${p.name}님이 행운 이벤트로 ${amount>=0?"+":""}${amount.toLocaleString()}원을 받았습니다.`);}
+  else if(tile.type==="chance"){const steps=Math.round((CHANCE_MAX-CHANCE_MIN)/CHANCE_STEP),amount=CHANCE_MIN+Math.floor(Math.random()*(steps+1))*CHANCE_STEP;if(amount<0){addLog(room,`${p.name}님에게 행운 이벤트(?)… ${(-amount).toLocaleString()}원을 잃었습니다.`);charge(room,p,-amount,null,"행운 이벤트 비용");}else{p.cash+=amount;addLog(room,amount===0?`${p.name}님의 행운 이벤트: 아무 일도 일어나지 않았습니다.`:`${p.name}님이 행운 이벤트로 +${amount.toLocaleString()}원을 받았습니다.`);}}
   else if(tile.type==="key")drawGolden(room,p);
   else if(tile.type==="island"){p.jailed=3;addLog(room,`${p.name}님이 무인도에 갇혔습니다. 최대 3회 탈출을 시도할 수 있고, 더블이 나오면 즉시 탈출해 주사위를 한 번 더 굴립니다.`);}
   else if(tile.type==="news"){const n=drawNews(room);addLog(room,n?`${p.name}님이 뉴스 칸에 도착했습니다. 📰 ${n.text}${n.summary?` (${n.summary})`:""}`:`${p.name}님이 뉴스 칸에 도착했습니다. 오늘은 새 뉴스가 없습니다.`);}
   else if(tile.type==="space")startTravelChoice(room,p,"columbia","우주여행: 컬럼비아호를 이용해 전 세계 도시 중 한 곳을 선택하세요.");
   else if(tile.type==="start")addLog(room,`${p.name}님이 출발지에 도착했습니다.`);
+  else if(tile.type==="redzone")addLog(room,`☠️ ${p.name}님이 레드존 ${tile.name} 폐허에 도착했습니다. 아무 일도 일어나지 않습니다.`);
+  else if(tile.type==="radiation"){addLog(room,`☢️ ${p.name}님이 방사능 땅 ${tile.name}에 도착했습니다!`);charge(room,p,NUKE_FEE,null,"방사능 피폭 치료비");}   // 30만원은 은행이 걷는다 (핵 발사자도 예외 없음)
   else addLog(room,`${p.name}님이 ${tile.name}에 도착했습니다.`);
 }
 function moveTo(room,p,targetIndex,{salary=true,skipIslandSalary=false}={}){const old=p.position;let target=Number(targetIndex);if(!Number.isInteger(target)||target<0||target>=room.tiles.length)return false;const passed=target<old&&target!==old;if(passed&&salary&&!skipIslandSalary)grantLap(room,p);p.position=target;resolveLanding(room,p);return true;}
 function eligibleDestinations(room,transportId){const cityTiles=room.tiles.filter(t=>t.type==="city");if(transportId==="concorde")return cityTiles.filter(t=>t.region==="아시아");if(transportId==="queen")return cityTiles.filter(t=>PORT_CITIES.includes(t.name));if(transportId==="rail")return cityTiles.filter(t=>t.region==="유럽"||t.region==="아시아");return cityTiles;}
 function startTravelChoice(room,p,transportId,message){const transport=room.tiles.find(t=>t.transportId===transportId);if(transport?.owner&&transport.owner!==p.id){const fee=transport.transportId==="columbia"?120000:transport.toll;payToll(room,p,transport,fee);}const choices=eligibleDestinations(room,transportId);room.pendingChoice={playerId:p.id,kind:"travel",transportId,message,choices:choices.map(t=>({index:t.index,name:t.name,region:t.region}))};addLog(room,message);}
-function drawGolden(room,p){const card=room.goldenDeck[room.goldenIndex%room.goldenDeck.length];room.goldenIndex++;addLog(room,`🔑 황금열쇠: ${card.text}`);if(card.type==="money")p.cash+=card.amount;
-  else if(card.type==="pay")charge(room,p,card.amount,null,"황금열쇠 비용");
-  else if(card.type==="moveTo"){let target;if(card.target==="start")target=0;else if(card.target==="island"){const island=room.tiles.find(t=>t.type==="island");if(island)p.position=island.index;p.jailed=3;addLog(room,`${p.name}님이 무인도로 이동했습니다.`);return;}else target=getTileByName(room,card.target)?.index;if(target!==undefined)moveTo(room,p,target,{salary:card.target!=="island"});}
-  else if(card.type==="moveBackward")moveTo(room,p,(p.position-card.steps+60)%60,{salary:false});
-  else if(card.type==="moveForward")moveTo(room,p,(p.position+card.steps)%60,{salary:true});
-  else if(card.type==="travel")startTravelChoice(room,p,card.transportId,card.text);
-  else if(card.type==="space")startTravelChoice(room,p,"columbia",card.text);
-  else if(card.type==="freePass")p.freePass++;
-  else if(card.type==="jailFree")p.jailFree++;
-  else if(card.type==="fund"){p.cash+=room.fund;addLog(room,`${p.name}님이 사회기금 ${room.fund.toLocaleString()}원을 받았습니다.`);room.fund=0;}
-  else if(card.type==="collect"){for(const other of room.players){if(other.id!==p.id&&other.cash>=card.amount){other.cash-=card.amount;p.cash+=card.amount;}}}
-  else if(card.type==="repair"){const buildings=p.properties.reduce((sum,idx)=>sum+(room.tiles[idx]?.level||0),0);const fee=buildings*30000;charge(room,p,fee,null,"건물 점검비");addLog(room,`건물 점검비 ${fee.toLocaleString()}원을 납부했습니다.`);}
-  else if(card.type==="worldTour"){grantLap(room,p,"세계일주로");if(room.fund>0){p.cash+=room.fund;addLog(room,`사회복지기금 ${room.fund.toLocaleString()}원도 함께 받았습니다.`);room.fund=0;}}
-  else if(card.type==="halfSale"){const tile=p.properties.map(idx=>room.tiles[idx]).filter(Boolean).sort((a,b)=>(b.price+b.level*b.buildCost*.7)-(a.price+a.level*a.buildCost*.7))[0];if(tile){const refund=Math.floor((tile.price+tile.level*tile.buildCost*.7)/2);p.cash+=refund;tile.owner=null;tile.level=0;tile.buildings=[false,false,false];p.properties=p.properties.filter(idx=>idx!==tile.index);addLog(room,`${tile.name}을(를) 반액 매각하고 ${refund.toLocaleString()}원을 받았습니다.`);}else addLog(room,"매각할 도시가 없어 반액 매각 카드를 건너뜁니다.");}
-  else if(card.type==="payEach"){const others=alivePlayers(room).filter(other=>other.id!==p.id);const total=card.amount*others.length;if(charge(room,p,total,null,"생일 파티 비용"))for(const other of others)other.cash+=card.amount;addLog(room,`다른 플레이어 ${room.players.length-1}명에게 각 ${card.amount.toLocaleString()}원씩 지급했습니다.`);}
+// 황금열쇠 카드 추첨·효과는 server/golden.js (카드 목록과 확률 weight 는 server/game.js 의 goldenDeck)
+const golden=createGolden({addLog,charge,moveTo,getTileByName,startTravelChoice,grantLap,alivePlayers,recordStockSale});
+function drawGolden(room,p){golden.drawGolden(room,p);}
+// 주사위 굴리기 본체. 플레이어가 직접 굴릴 때와, 제한 시간이 지나 자동으로 굴려질 때 모두 이 함수를 쓴다.
+function performRoll(room,p){
+    const die=()=>1+Math.floor(Math.random()*6);
+    // 황금열쇠 '모 아니면 도': 다음에 실제로 굴리는 주사위 한 번이 (1·1) 또는 (6·6) 이 된다. (무인도 탈출 시도 굴림에도 적용)
+    const rollPair=()=>{if(p.allOrNothing){p.allOrNothing=false;const v=Math.random()<.5?1:6;addLog(room,`🎰 모 아니면 도! ${p.name}님의 주사위가 (${v}·${v})로 고정되었습니다. ${v===6?"도!!":"모…"}`);return [v,v];}return [die(),die()];};
+    // ── 무인도: 더블이면 탈출 후 한 번 더 굴림, 아니면 시도 횟수 차감 ──
+    if(p.jailed>0){if(p.jailFree>0){p.jailFree--;p.jailed=0;addLog(room,`${p.name}님이 무인도 탈출권을 사용했습니다.`);}else{const [a,b]=rollPair();room.rollSeq=(room.rollSeq||0)+1;room.lastRoll={id:room.rollSeq,playerId:p.id,a,b,steps:0,tile:"무인도",jailRoll:true,double:a===b};if(a===b){/* 더블: 탈출 성공. 같은 턴에 주사위를 한 번 더 굴려 그 눈만큼 이동한다. */p.jailed=0;room.escapeRoll=true;room.rolled=false;addLog(room,`🎲 ${p.name}님이 더블(${a}·${b})을 굴려 무인도에서 탈출했습니다! 주사위를 한 번 더 굴려 나온 눈만큼 이동합니다.`);emitRoom(room);return;}room.rolled=true;p.jailed--;addLog(room,p.jailed>0?`${p.name}님은 무인도 탈출에 실패했습니다. (${a}·${b}) 남은 시도 ${p.jailed}회.`:`${p.name}님은 3회 모두 실패했습니다. (${a}·${b}) 다음 차례부터 무인도에서 나와 이동합니다.`);emitRoom(room);return;}}
+    // ── 일반 이동 ──
+    const wasEscape=room.escapeRoll;const escapeDice=wasEscape&&room.lastRoll?{a:room.lastRoll.a,b:room.lastRoll.b}:null;room.escapeRoll=false;room.extraRoll=false;
+    const [a,b]=rollPair(),steps=a+b,old=p.position,isDouble=a===b&&!wasEscape;room.rollSeq=(room.rollSeq||0)+1;
+    if(isDouble)room.doubleCount=(room.doubleCount||0)+1;   // 연속 더블 횟수(기록용, 제한 없음)
+    room.rolled=true;const passed=old+steps>=60;p.position=(old+steps)%60;if(passed)grantLap(room,p);room.lastRoll={id:room.rollSeq,playerId:p.id,a,b,steps,tile:room.tiles[p.position].name,escapeDice,double:isDouble};resolveLanding(room,p);
+    // 더블이면 (도착 칸 처리가 끝난 뒤) 한 번 더 굴릴 수 있다. 무인도에 갇히거나 파산하면 보너스 없음.
+    if(isDouble&&!p.bankrupt&&!room.gameOver&&p.jailed===0&&current(room)?.id===p.id){room.rolled=false;room.extraRoll=true;room.turnDeadline=Math.max(room.turnDeadline||0,Date.now()+25000);addLog(room,`🎲 더블(${a}·${b})! ${p.name}님이 한 번 더 굴립니다. (${room.doubleCount}연속)`);}
+    emitRoom(room);
 }
 io.on("connection",socket=>{
   console.log(`[SOCKET] 연결됨: ${socket.id}`);
@@ -116,24 +137,14 @@ io.on("connection",socket=>{
     emitRoom(room);emitRoomList();reply({ok:true,roomId:room.id,started:true});
   });
   socket.on("roll",()=>{const room=getRoom(socket);if(!room?.started||room.gameOver||room.pendingDebt)return;const p=current(room);if(p?.id!==socket.id){sendNotice(socket,"아직 본인의 차례가 아닙니다.");return;}if(room.rolled){sendNotice(socket,"이미 주사위를 굴렸습니다.");return;}if(room.pendingChoice){sendNotice(socket,"먼저 이동 목적지를 선택하세요.");return;}
-    const die=()=>1+Math.floor(Math.random()*6);
-    // ── 무인도: 더블이면 탈출 후 한 번 더 굴림, 아니면 시도 횟수 차감 ──
-    if(p.jailed>0){if(p.jailFree>0){p.jailFree--;p.jailed=0;addLog(room,`${p.name}님이 무인도 탈출권을 사용했습니다.`);}else{const a=die(),b=die();room.rollSeq=(room.rollSeq||0)+1;room.lastRoll={id:room.rollSeq,playerId:p.id,a,b,steps:0,tile:"무인도",jailRoll:true,double:a===b};if(a===b){/* 더블: 탈출 성공. 같은 턴에 주사위를 한 번 더 굴려 그 눈만큼 이동한다. */p.jailed=0;room.escapeRoll=true;room.rolled=false;addLog(room,`🎲 ${p.name}님이 더블(${a}·${b})을 굴려 무인도에서 탈출했습니다! 주사위를 한 번 더 굴려 나온 눈만큼 이동합니다.`);emitRoom(room);return;}room.rolled=true;p.jailed--;addLog(room,p.jailed>0?`${p.name}님은 무인도 탈출에 실패했습니다. (${a}·${b}) 남은 시도 ${p.jailed}회.`:`${p.name}님은 3회 모두 실패했습니다. (${a}·${b}) 다음 차례부터 무인도에서 나와 이동합니다.`);emitRoom(room);return;}}
-    // ── 일반 이동 ──
-    const wasEscape=room.escapeRoll;const escapeDice=wasEscape&&room.lastRoll?{a:room.lastRoll.a,b:room.lastRoll.b}:null;room.escapeRoll=false;room.extraRoll=false;
-    const a=die(),b=die(),steps=a+b,old=p.position,isDouble=a===b&&!wasEscape;room.rollSeq=(room.rollSeq||0)+1;
-    if(isDouble)room.doubleCount=(room.doubleCount||0)+1;
-    // 더블 3연속 → 이동하지 않고 가장 가까운 무인도로
-    if(isDouble&&room.doubleCount>=3){const island=room.tiles.filter(t=>t.type==="island").sort((x,y)=>((x.index-old+60)%60)-((y.index-old+60)%60))[0];room.rolled=true;room.extraRoll=false;p.position=island.index;p.jailed=3;room.lastRoll={id:room.rollSeq,playerId:p.id,a,b,steps:0,tile:island.name,double:true,tripleDouble:true};addLog(room,`🎲 ${p.name}님이 더블을 3번 연속(${a}·${b}) 굴려 무인도로 끌려갔습니다!`);emitRoom(room);return;}
-    room.rolled=true;const passed=old+steps>=60;p.position=(old+steps)%60;if(passed)grantLap(room,p);room.lastRoll={id:room.rollSeq,playerId:p.id,a,b,steps,tile:room.tiles[p.position].name,escapeDice,double:isDouble};resolveLanding(room,p);
-    // 더블이면 (도착 칸 처리가 끝난 뒤) 한 번 더 굴릴 수 있다. 무인도에 갇히거나 파산하면 보너스 없음.
-    if(isDouble&&!p.bankrupt&&!room.gameOver&&p.jailed===0&&current(room)?.id===p.id){room.rolled=false;room.extraRoll=true;room.turnDeadline=Math.max(room.turnDeadline||0,Date.now()+25000);addLog(room,`🎲 더블(${a}·${b})! ${p.name}님이 한 번 더 굴립니다. (${room.doubleCount}연속)`);}
-    emitRoom(room);
+    performRoll(room,p);
   });
   socket.on("buyProperty",()=>{const room=getRoom(socket);if(!room?.started||room.gameOver||room.pendingDebt||(!room.rolled&&!room.extraRoll))return;const p=current(room);if(p?.id!==socket.id)return;const tile=room.tiles[p.position];if(!["city","transport"].includes(tile.type)||tile.owner||p.cash<tile.price){sendNotice(socket,"구매하려면 내 차례에 주사위를 굴린 뒤, 소유자가 없는 도시 또는 이동수단에 도착해야 하며 구매 금액이 필요합니다.");return;}tile.owner=p.id;p.cash-=tile.price;if(tile.type==="city"){p.properties.push(tile.index);}else p.transports.push(tile.index);addLog(room,`${p.name}님이 ${tile.name}을(를) ${tile.price.toLocaleString()}원에 구매했습니다.`);emitRoom(room);});
   // 건설: 후반전이어야 하고, 내 말이 서 있는 "내 도시"에서만 가능 (굴리기 전/후 상관없이 내 차례면 OK)
   socket.on("buildProperty",()=>{const room=getRoom(socket);if(!room?.started||room.gameOver||room.pendingDebt)return;const p=current(room);if(p?.id!==socket.id)return;if((p.laps||0)<1){sendNotice(socket,"전반전에는 건물을 지을 수 없습니다. 출발지를 한 바퀴 돌아 후반전에 들어서면 건설할 수 있습니다.");return;}if(room.pendingChoice){sendNotice(socket,"이동 목적지를 먼저 선택하세요.");return;}const tile=room.tiles[p.position];if(!tile||tile.type!=="city"||tile.owner!==p.id){sendNotice(socket,"건물은 내 말이 서 있는 내 도시에서만 지을 수 있습니다.");return;}const flags=buildingFlags(tile);const tier=flags.findIndex(v=>!v);if(tier<0){sendNotice(socket,"이 도시는 호텔까지 완성되었습니다.");return;}const cost=tile.buildCost*(tier+1);if(p.cash<cost){sendNotice(socket,"건설 비용이 부족합니다.");return;}p.cash-=cost;flags[tier]=true;tile.buildings=flags;tile.level=flags.filter(Boolean).length;const names=["별장","빌딩","호텔"];addLog(room,`${p.name}님이 ${tile.name}에 ${names[tier]}을(를) 건설했습니다. (${cost.toLocaleString()}원)`);emitRoom(room);});
   socket.on("chooseDestination",({tileIndex}={})=>{const room=getRoom(socket);if(!room?.pendingChoice||room.pendingChoice.playerId!==socket.id)return;const p=current(room);if(p?.id!==socket.id)return;const choice=room.pendingChoice;const valid=choice.choices.find(x=>x.index===Number(tileIndex));if(!valid){sendNotice(socket,"이 이동수단으로 갈 수 없는 목적지입니다.");return;}room.pendingChoice=null;moveTo(room,p,valid.index,{salary:true});addLog(room,`${p.name}님이 ${valid.name}(으)로 이동했습니다.`);emitRoom(room);});
+  // 황금열쇠 대상 지정(핵 발사·통행료 인상: 도시 칸 / 주식 청산·맞교환: 플레이어)
+  socket.on("resolveChoice",({tileIndex,targetId}={})=>{const room=getRoom(socket);const c=room?.pendingChoice;if(!c||c.kind==="travel"||c.playerId!==socket.id)return;const p=current(room);if(p?.id!==socket.id)return;if(!golden.applyChoice(room,p,c,{tileIndex,targetId})){sendNotice(socket,"선택할 수 없는 대상입니다.");return;}emitRoom(room);});
   socket.on("endTurn",()=>{const room=getRoom(socket);if(!room?.started||room.gameOver||room.pendingDebt||current(room)?.id!==socket.id||!room.rolled)return;if(room.pendingChoice){sendNotice(socket,"이동 목적지를 먼저 선택하세요.");return;}endTurn(room);});
   socket.on("tradeStock",({stockId,quantity,side}={})=>{const room=getRoom(socket);if(!room)return;const p=room.players.find(x=>x.id===socket.id);if(!p)return;const s=room.stocks[Number(stockId)],q=Math.max(1,Math.min(1000,Math.floor(Number(quantity)||1)));if(!s||!["buy","sell"].includes(side))return;const cost=s.price*q;if(room.pendingDebt){sendNotice(socket,"자산 정리 중에는 주식 거래를 할 수 없습니다.");return;}if(side==="buy"){if(p.cash<cost){sendNotice(socket,"보유 현금이 부족합니다.");return;}p.cash-=cost;p.stocks[s.id]=(p.stocks[s.id]||0)+q;p.stockCost=p.stockCost||{};p.stockCost[s.id]=(p.stockCost[s.id]||0)+cost;addLog(room,`${p.name}님이 ${s.name} ${q}주를 매수했습니다.`);}else{if((p.stocks[s.id]||0)<q){sendNotice(socket,"보유 주식 수량이 부족합니다.");return;}recordStockSale(p,s,q);p.cash+=cost;addLog(room,`${p.name}님이 ${s.name} ${q}주를 매도했습니다.`);}emitRoom(room);});
   socket.on("sellAsset",({kind,index,stockId,quantity,buildingType}={})=>{const room=getRoom(socket);if(!room)return;const p=room.players.find(x=>x.id===socket.id);if(!p)return;if(!canSell(room,p)){sendNotice(socket,"내 차례에만 도시와 건물을 매각할 수 있습니다.");return;}if(!sellAsset(room,p,{kind,index,stockId,quantity,buildingType})){sendNotice(socket,"매각할 수 없는 자산입니다.");return;}emitRoom(room);});
@@ -141,5 +152,13 @@ io.on("connection",socket=>{
   socket.on("kickPlayer",({targetId}={})=>{const room=getRoom(socket);if(!room)return;if(room.hostId!==socket.id){sendNotice(socket,"방장만 강퇴할 수 있습니다.");return;}if(room.started){sendNotice(socket,"게임이 시작된 뒤에는 강퇴할 수 없습니다.");return;}if(!targetId||targetId===socket.id){sendNotice(socket,"자기 자신은 강퇴할 수 없습니다.");return;}const idx=room.players.findIndex(x=>x.id===targetId);if(idx<0){sendNotice(socket,"대상 플레이어를 찾을 수 없습니다.");return;}const [kicked]=room.players.splice(idx,1);socketRoom.delete(targetId);const target=io.sockets.sockets.get(targetId);if(target){target.leave(room.id);target.emit("kicked",{message:"방장에 의해 강퇴되었습니다."});}addLog(room,`${kicked.name}님이 방장에 의해 강퇴되었습니다.`);sendNotice(socket,`${kicked.name}님을 강퇴했습니다.`);emitRoom(room);emitRoomList();});
   socket.on("disconnect",reason=>{console.log(`[SOCKET] 연결 종료: ${socket.id}, reason=${reason}`);const room=getRoom(socket);socketRoom.delete(socket.id);if(!room)return;const idx=room.players.findIndex(p=>p.id===socket.id);if(idx>=0){const [p]=room.players.splice(idx,1);addLog(room,`${p.name}님이 연결을 종료했습니다.`);if(!room.players.length)rooms.delete(room.id);else{if(room.hostId===socket.id)room.hostId=room.players[0].id;if(room.turn>=room.players.length)room.turn=0;if(room.pendingChoice?.playerId===socket.id)room.pendingChoice=null;if(room.started&&room.players.length<2){room.started=false;room.rolled=false;addLog(room,"참가 인원이 부족해 대기 상태로 전환되었습니다.");}emitRoom(room);}emitRoomList();}});
 });
-setInterval(()=>{for(const room of rooms.values()){if(room.started&&!room.gameOver&&!room.pendingDebt&&room.turnDeadline&&Date.now()>room.turnDeadline){const p=current(room);if(p)addLog(room,`${p.name}님의 시간이 초과되어 자동으로 턴이 종료되었습니다.`);endTurn(room);}}},1000);
+setInterval(()=>{for(const room of rooms.values()){if(room.started&&!room.gameOver&&!room.pendingDebt&&room.turnDeadline&&Date.now()>room.turnDeadline){const p=current(room);
+  // 황금열쇠 대상 지정 중 시간이 초과되면 무작위 대상으로 자동 적용하고, 잠깐 여유 시간을 준다.
+  if(p&&room.pendingChoice&&room.pendingChoice.kind!=="travel"&&room.pendingChoice.playerId===p.id){addLog(room,`⏱ ${p.name}님의 시간이 초과되어 대상이 무작위로 지정됩니다.`);golden.autoResolveChoice(room,p);room.turnDeadline=Date.now()+AFTER_AUTO_ROLL_MS;emitRoom(room);continue;}
+  // 아직 주사위를 굴리지 않았다면 자동으로 굴려 주고, 구매 등을 할 수 있게 잠깐 여유 시간을 준다.
+  if(p&&!room.rolled&&!room.pendingChoice){addLog(room,`⏱ ${p.name}님의 시간이 초과되어 주사위가 자동으로 굴려집니다.`);room.turnDeadline=Date.now()+AFTER_AUTO_ROLL_MS;performRoll(room,p);continue;}
+  if(p)addLog(room,`${p.name}님의 시간이 초과되어 자동으로 턴이 종료되었습니다.`);endTurn(room);}}},1000);
 const port=process.env.PORT||3000;server.listen(port,()=>console.log(`WORLD CAPITAL running on ${port}`));
+
+// 테스트용 내보내기 (node server.js 로 실행할 때는 사용되지 않음)
+if(require.main!==module)module.exports={rooms,golden,performRoll,resolveLanding,payToll,endTurn,current,charge,addLog};
