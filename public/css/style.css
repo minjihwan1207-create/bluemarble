@@ -73,19 +73,19 @@ body.in-game main{max-width:none;padding:8px 10px 10px}
 .rotate-hint{display:none;align-items:center;justify-content:space-between;gap:10px;background:#16365a;border:1px solid #3a6d9c;color:#cfe6fb;border-radius:12px;padding:8px 12px;font-size:12px;margin-bottom:8px}
 
 /* ───────── 보드 ───────── */
-.board{position:relative;width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(16,1fr);grid-template-rows:repeat(16,1fr);gap:2px;padding:3px;background:linear-gradient(145deg,#0b3150,#0a2440);border-radius:12px;container-type:inline-size;container-name:board}
-.tile{position:relative;z-index:1;min-width:0;min-height:0;font-size:clamp(5.5px,1.2cqw,13px);background:linear-gradient(145deg,#f3f5fb,#cdd9e9);color:#12233b;border-radius:4px;border:1.5px solid #8da6c1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:.35em .1em .5em;box-shadow:0 1px 3px #0005;overflow:hidden;cursor:pointer;line-height:1.08;gap:.12em}
+.board{position:relative;width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(26,1fr);grid-template-rows:repeat(26,1fr);gap:1px;padding:2px;background:linear-gradient(145deg,#0b3150,#0a2440);border-radius:12px;container-type:inline-size;container-name:board}
+.tile{position:relative;z-index:1;min-width:0;min-height:0;font-size:clamp(4.5px,1.02cqw,11px);background:linear-gradient(145deg,#f3f5fb,#cdd9e9);color:#12233b;border-radius:3px;border:1px solid #8da6c1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:.3em 0 .4em;box-shadow:0 1px 3px #0005;overflow:hidden;cursor:pointer;line-height:1.08;gap:.12em}
 .tile.city:before{content:"";height:.55em;position:absolute;top:0;left:0;right:0;background:var(--region,#4dabf7)}
 .tile .tn{font-weight:900;overflow-wrap:anywhere;word-break:keep-all}
-.tile .tn .short{display:none}
+.tile .tn .full{display:none}
 .tile .tp{font-weight:800;color:#173d64;font-size:.86em}
 .tile .tb{font-size:.95em;min-height:1em;line-height:1}
-.tile .tb .top-ic{display:none}
+.tile .tb .full-ic{display:none}
 .tile .ti{font-size:1.35em;line-height:1}
-.tile .ts{font-size:.8em;color:#51647a}
+.tile .ts{display:none}
 .tile.special{background:linear-gradient(145deg,#e9f4ff,#a9c9e7)}
 .tile.key{background:linear-gradient(145deg,#fff2b8,#e6b83c)}.tile.news{background:linear-gradient(145deg,#c6f5e4,#4cb995)}.tile.tax{background:linear-gradient(145deg,#ffe0d8,#f08b78)}.tile.island{background:linear-gradient(145deg,#d9f5d4,#78b97b)}.tile.start{background:linear-gradient(145deg,#ffe8a4,#e6a936)}.tile.bank{background:linear-gradient(145deg,#e3ddff,#a99be9)}.tile.transport{background:linear-gradient(145deg,#d7e9ff,#8cb6e8)}.tile.space{background:linear-gradient(145deg,#dcd4ff,#8e7fe0)}.tile.chance{background:linear-gradient(145deg,#e8ffd9,#9bd37a)}.tile.fund{background:linear-gradient(145deg,#ffe9f2,#e59ab9)}
-.tile.owned{border-color:var(--owner);box-shadow:0 0 0 1.5px var(--owner) inset,0 1px 3px #0005}
+.tile.owned{border-color:var(--owner);box-shadow:0 0 0 1px var(--owner) inset,0 1px 2px #0005}
 .tile.owned:after{content:"";position:absolute;left:0;right:0;bottom:0;height:.5em;background:var(--owner)}
 /* 내 말이 서 있는 칸 반짝임 (내 차례일 때) */
 .tile.here{z-index:3;animation:tileGlow 1s ease-in-out infinite;filter:brightness(1.12)}
@@ -95,12 +95,6 @@ body.in-game main{max-width:none;padding:8px 10px 10px}
 @keyframes selPulse{50%{filter:brightness(1.25);outline-color:#fff}}
 .tile.picked{z-index:4;outline:3px solid #fff;outline-offset:-3px;box-shadow:0 0 0 3px #35d0ff,0 0 24px 6px #35d0ffcc;animation:none;filter:brightness(1.2)}
 body.choosing .tile:not(.selectable){opacity:.55}
-@container board (max-width:620px){
-  .tile{font-size:clamp(5px,1.95cqw,13px);padding:.3em .05em .45em}
-  .tile .tn .full{display:none}.tile .tn .short{display:inline}
-  .tile .tb .full-ic{display:none}.tile .tb .top-ic{display:inline}
-  .tile .ts{display:none}
-}
 /* 말(플레이어) */
 .pawns{position:absolute;inset:0;pointer-events:none;z-index:6}
 .pawn{position:absolute;left:0;top:0;transition:transform .2s linear;will-change:transform}
@@ -109,7 +103,7 @@ body.choosing .tile:not(.selectable){opacity:.55}
 .pawn.noanim{transition:none}
 
 /* 보드 중앙 */
-.board-center{grid-column:2/16;grid-row:2/16;border:1px solid #2e668d;border-radius:14px;background:radial-gradient(circle at 50% 35%,#1a608a,#0c355c 58%,#082541);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative;overflow:hidden;box-shadow:inset 0 0 50px #00182d;padding:1cqw;gap:.9cqw}
+.board-center{grid-column:2/26;grid-row:2/26;border:1px solid #2e668d;border-radius:14px;background:radial-gradient(circle at 50% 35%,#1a608a,#0c355c 58%,#082541);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative;overflow:hidden;box-shadow:inset 0 0 50px #00182d;padding:1cqw;gap:.9cqw}
 .board-center:before{content:"";position:absolute;width:70%;height:70%;border-radius:50%;border:1px solid #9dd8ff25;box-shadow:0 0 0 30px #9dd8ff0b,0 0 0 70px #9dd8ff08}
 .board-center>*{z-index:1}
 .center-orbit{font-size:clamp(14px,3.2cqw,38px)}
@@ -278,3 +272,31 @@ body.choosing .tile:not(.selectable){opacity:.55}
 .fx-tags{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px}
 .fx-tags span{font-size:10px;line-height:1.5;padding:0 6px;border-radius:8px;background:#35506b;color:#ffe9a8;white-space:nowrap}
 #pickChoices .dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle}
+
+/* ── 100칸 보드: 모서리 4칸 강조 · 칸 아이콘 ── */
+.tile .ti{font-size:1.6em}
+.tile.key .ti{filter:drop-shadow(0 0 2px #fff9)}
+
+/* ── 황금열쇠 / 행운카드 팝업 ── */
+.card-pop{position:fixed;inset:0;z-index:72;display:none;place-items:center;background:#040b16b8;backdrop-filter:blur(2px);cursor:pointer;padding:16px}
+.card-pop.show{display:grid;animation:cpFade .25s ease-out}
+@keyframes cpFade{from{opacity:0}to{opacity:1}}
+.cp-card{width:min(380px,92vw);padding:22px 22px 16px;border-radius:22px;text-align:center;color:#2a1700;background:linear-gradient(150deg,#fff3bd,#ffd45a 55%,#e8a617);border:3px solid #fff3c4;box-shadow:0 0 0 4px #e8a61755,0 24px 80px #000c,0 0 70px #ffd16677;animation:cpFlip .6s cubic-bezier(.2,.9,.3,1.2)}
+.card-pop.chance .cp-card{color:#0b2a14;background:linear-gradient(150deg,#eaffd9,#a8e07d 55%,#5fb53c);border-color:#f0ffe2;box-shadow:0 0 0 4px #5fb53c55,0 24px 80px #000c,0 0 70px #8de06a77}
+.card-pop.bad .cp-card{filter:saturate(.85)}
+.card-pop.chance.bad .cp-card{color:#2b0d0d;background:linear-gradient(150deg,#ffe3e0,#f4a39b 55%,#d8574b);border-color:#ffe9e6;box-shadow:0 0 0 4px #d8574b55,0 24px 80px #000c,0 0 70px #ff7b6e55}
+@keyframes cpFlip{0%{opacity:0;transform:perspective(900px) rotateY(-90deg) scale(.6)}60%{opacity:1;transform:perspective(900px) rotateY(12deg) scale(1.05)}100%{transform:perspective(900px) rotateY(0) scale(1)}}
+.cp-head{font-weight:900;letter-spacing:3px;font-size:14px;opacity:.85}
+.cp-icon{font-size:68px;line-height:1.15;margin:6px 0 0;filter:drop-shadow(0 6px 8px #0005)}
+.cp-sub{font-size:22px;font-weight:900;margin:2px 0 8px}
+.cp-amount{font-size:34px;font-weight:900;margin:-2px 0 8px}
+.cp-amount.up{color:#0c6b2b}.cp-amount.down{color:#a2221b}
+.cp-text{font-size:16px;font-weight:700;line-height:1.55;background:#ffffff55;border-radius:12px;padding:12px 12px;word-break:keep-all}
+.cp-who{margin-top:12px;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.card-pop.mine .cp-who{font-size:14px}
+.cp-hint{margin-top:6px;font-size:11px;opacity:.6}
+
+/* ── 작은 도시 칸: 지역 색 띠 아래부터 이름→가격→건물 순으로 쌓기 (이름이 띠에 가려지지 않게) ── */
+.tile.city{justify-content:flex-start;padding:.78em 0 .15em;gap:.05em}
+.tile.city .tb{min-height:0;font-size:.9em}
+.tile.owned.city{padding-bottom:.55em}

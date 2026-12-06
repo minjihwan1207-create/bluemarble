@@ -90,6 +90,11 @@ const Sound=(()=>{
       noise(b,{d:.25,v:.08,type:"bandpass",f:800,f2:4000,q:1});},
     // ✨ 더블!
     double(b){[880,1108.7,1318.5,1760].forEach((f,i)=>tone(b,{f,t:i*.06,d:.22,type:"triangle",v:.16}));},
+    // 🔑 황금열쇠 / 🍀 행운카드가 뽑힐 때: 반짝이는 상승 차임
+    card(b){[1046.5,1318.5,1568,2093].forEach((f,i)=>{tone(b,{f,t:i*.07,d:.35,type:"sine",v:.2});tone(b,{f:f*2,t:i*.07,d:.2,type:"sine",v:.05});});
+      noise(b,{d:.3,v:.07,type:"highpass",f:6000,q:1});},
+    // 😖 나쁜 카드(돈을 잃는 카드): 내려가는 두 음
+    cardBad(b){tone(b,{f:392,f2:330,d:.25,type:"triangle",v:.2});tone(b,{f:294,f2:233,t:.18,d:.4,type:"triangle",v:.2});},
     click(b){tone(b,{f:900,f2:600,d:.04,type:"square",v:.05});}
   };
 

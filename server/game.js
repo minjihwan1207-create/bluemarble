@@ -6,7 +6,7 @@ const START_BONUS = 500000;
 const TURN_MS = 45000;
 const MAX_PLAYERS = 10;
 // ── 통행료 / 뉴스 설정 (여기 숫자만 고치면 바뀝니다) ─────────────────
-// 이동수단 통행료 배수: 기본 통행료 × 이 값
+// 이동수단 통행료 배수: 이동수단 "구매가" × 이 값 (1.2 = 구매가의 120%)
 const TRANSPORT_TOLL_MULT = 1.2;
 // 도시 건물 통행료 = (그 단계의 건설비) × 배수.  순서: [별장, 빌딩, 호텔]
 const BUILD_TOLL_MULT = [1.5, 2, 3];
@@ -18,6 +18,7 @@ const RADIATION_ROUNDS = 6;         // 방사능이 유지되는 라운드 수(�
 const TOLL_UP_RATE = 0.1;           // '통행료 인상' 1회당 빌딩·호텔 통행료 증가율
 const TOLL_UP_MAX = 0.5;            // 한 도시의 통행료 인상 누적 상한 (+50%)
 const DOUBLE_TOLL_CHARGES = 3;      // '내 도시 통행료 2배' 효과가 적용되는 횟수
+const GIVE_STOCK_COUNT = 5;         // '주식 나눔' 카드: 다른 플레이어 한 명마다 나눠주는 주식 수
 const BUY_STOCK_COUNT = 5;          // '묻지마 투자' 매수 수량
 const MAX_REDZONES = 4;             // 레드존으로 사라질 수 있는 도시 수 상한
 const MIN_CITIES_LEFT = 12;         // 레드존/핵 이후에도 최소한 남겨 둘 도시 수 (이보다 적으면 해당 카드는 안 나옴)
@@ -34,27 +35,44 @@ const cities = [
   ["토론토","북아메리카",38000],["밴쿠버","북아메리카",40000],
   ["마드리드","유럽",26000],["로마","유럽",32000],["이스탄불","유럽",24000],["리스본","유럽",22000]
 ];
-const special = [
-  ["출발지","start"],["황금열쇠","key"],["뉴스","news"],["무인도","island"],
-  ["사회복지기금","fund"],["세금","tax"],["이동수단","transport"],["행운카드","chance"],
-  ["뉴스","news"],["세금","tax"],["이동수단","transport"],["황금열쇠","key"],
-  ["무인도","island"],["은행","bank"],["뉴스","news"],["세금","tax"],
-  ["행운카드","chance"],["이동수단","transport"],["황금열쇠","key"],["뉴스","news"],
-  ["세금","tax"],["은행","bank"],["우주여행","space"],["행운카드","chance"],
-  ["황금열쇠","key"],["무인도","island"],["세금","tax"],["국제철도","transport"],
-  ["은행","bank"],["행운카드","chance"]
-];
 const transportDefs = [
   {name:"콩코드 여객기",transportId:"concorde",price:200000,toll:30000,description:"아시아 권역 도시로 항공 이동"},
   {name:"퀸 엘리자베스호",transportId:"queen",price:300000,toll:25000,description:"항구 도시 사이를 항해"},
   {name:"컬럼비아호",transportId:"columbia",price:450000,toll:40000,description:"우주여행 칸에서 전 세계로 이동"},
   {name:"국제철도",transportId:"rail",price:150000,toll:20000,description:"대륙 내 주요 도시를 연결"}
 ];
-const citySlots = new Set([1,2,3,5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,29,31,32,34,35,37,38,40,41,43,44]);
-const tiles=[]; let ci=0,si=0,ti=0;
-for(let i=0;i<60;i++){
-  if(citySlots.has(i)){const [name,region,basePrice]=cities[ci++];const price=basePrice*MONEY_SCALE;tiles.push({index:i,name,type:"city",region,price,toll:Math.round(price*.18/100)*100,buildCost:Math.round(price*.35/100)*100,owner:null,level:0,buildings:[false,false,false]});}
-  else {const [name,kind]=special[si++];if(kind==="transport"){const d=transportDefs[ti++];tiles.push({index:i,...d,price:d.price*MONEY_SCALE,toll:Math.round(d.toll*MONEY_SCALE*TRANSPORT_TOLL_MULT),type:"transport",owner:null,level:0});}else tiles.push({index:i,name,type:kind,owner:null,level:0});}
+
+// ── 보드 구성 (100칸 = 한 변 26칸) ─────────────────────────────────────────
+// 모서리 4칸(0·25·50·75)은 고정: 출발지 / 무인도 / 우주여행 / 사회복지기금
+// 나머지 96칸은 아래 개수대로 "보드 전체에 고르게" 흩뿌린다. (한쪽으로 몰리지 않음)
+//   도시 30 · 이동수단 4 · 이벤트 62  (황금열쇠 24칸으로 이벤트 중 가장 많음)
+const BOARD_SIZE = 100;
+const BOARD_SIDE = 26;
+const BOARD_CORNERS = {0:"start",25:"island",50:"space",75:"fund"};
+const KIND_NAME = {start:"출발지",key:"황금열쇠",news:"뉴스",island:"무인도",bank:"은행",tax:"세금",chance:"행운카드",fund:"사회복지기금",space:"우주여행"};
+// [종류, 개수(모서리 제외), 분배 시작 위상]  ← 위상은 종류끼리 한 칸에 겹치지 않게 어긋나게 하는 값
+const BOARD_MIX = [
+  ["city",30,0.50],["key",24,0.12],["chance",10,0.80],["news",8,0.33],["bank",7,0.61],
+  ["tax",7,0.22],["transport",4,0.90],["island",4,0.41],["fund",2,0.70]
+];
+function buildLayout(){
+  const free=[];for(let i=0;i<BOARD_SIZE;i++)if(!(i in BOARD_CORNERS))free.push(i);
+  const items=[];
+  BOARD_MIX.forEach(([kind,n,phase],order)=>{for(let k=0;k<n;k++)items.push({kind,pos:(k+phase)/n,order});});
+  items.sort((a,b)=>a.pos-b.pos||a.order-b.order);
+  const layout=[];for(const [i,kind] of Object.entries(BOARD_CORNERS))layout[+i]=kind;
+  items.forEach((it,k)=>{layout[free[k]]=it.kind;});
+  return layout;
+}
+const BOARD_LAYOUT = buildLayout();
+const tiles=[]; let ci=0,ti=0;
+for(let i=0;i<BOARD_SIZE;i++){
+  const kind=BOARD_LAYOUT[i];
+  if(kind==="city"){const [name,region,basePrice]=cities[ci++];const price=basePrice*MONEY_SCALE;tiles.push({index:i,name,type:"city",region,price,toll:Math.round(price*.18/100)*100,buildCost:Math.round(price*.35/100)*100,owner:null,level:0,buildings:[false,false,false]});}
+  else if(kind==="transport"){const d=transportDefs[ti++];const price=d.price*MONEY_SCALE;
+    // 이동수단 통행료 = 구매가 × TRANSPORT_TOLL_MULT (1.2배)
+    tiles.push({index:i,...d,price,toll:Math.round(price*TRANSPORT_TOLL_MULT),type:"transport",owner:null,level:0});}
+  else tiles.push({index:i,name:KIND_NAME[kind],type:kind,owner:null,level:0});
 }
 // 원작 카드의 효과 유형을 참고해 프로젝트용으로 새로 구성한 24장 카드
 const goldenDeck = [
@@ -82,7 +100,7 @@ const goldenDeck = [
   {type:"jailFree",text:"무인도 탈출권: 무인도에 갇혔을 때 사용할 수 있습니다."},
   {type:"fund",text:"사회공헌 기금 배당: 누적 기금 전액을 받습니다."},
   {type:"collect",amount:10000,text:"생일 축하: 모든 플레이어에게 10,000원씩 받습니다."},
-  {type:"repair",text:"건물 점검: 보유한 도시 건물 수에 따라 5,000원씩 은행에 냅니다."},
+  {type:"repair",text:"건물 점검: 보유한 도시 건물 수에 따라 한 동당 30,000원씩 은행에 냅니다."},
   {type:"money",amount:100000,text:"국제상 수상: 은행에서 100,000원을 받습니다."},
   {type:"travel",transportId:"rail",text:"철도 여행 초대권: 국제철도를 타고 유럽 또는 아시아 도시로 이동합니다."},
   {type:"moveTo",target:"타이베이",text:"타이베이로 이동합니다."},
@@ -95,7 +113,7 @@ const goldenDeck = [
   {type:"stockLiquidate",weight:1,text:"주식 강제 청산: 지정한 플레이어의 보유 주식을 전량 시장가로 매도시킵니다."},
   {type:"stockBuy",weight:1,text:`묻지마 투자: 무작위 종목 ${BUY_STOCK_COUNT}주를 시가로 매수합니다. (현금이 모자라면 살 수 있는 만큼만)`},
   {type:"stockSwap",weight:.5,text:"주식 맞교환: 지정한 플레이어와 보유 주식 전부를 맞바꿉니다."},
-  {type:"stockGive",weight:.8,text:"주식 나눔: 다른 플레이어 한 명마다 내가 가진 무작위 종목 1주씩을 나눠줍니다. (주식이 떨어지면 거기까지)"},
+  {type:"stockGive",weight:.8,text:`주식 나눔: 다른 플레이어 한 명마다 내가 가진 주식 ${GIVE_STOCK_COUNT}주씩을 나눠줍니다. (주식이 떨어지면 거기까지)`},
   {type:"redzone",weight:.5,text:"레드존 선포: 무작위 도시 하나가 건물과 함께 지도에서 사라집니다."},
   {type:"nextTollDouble",weight:1,text:"불운의 저주: 다음에 도착하는 도시에서 내 통행료가 2배가 됩니다."},
   {type:"myTollDouble",weight:1,text:`통행료 폭등: 다른 플레이어가 내 도시에 도착해 내는 통행료가 앞으로 ${DOUBLE_TOLL_CHARGES}번 2배가 됩니다.`},
@@ -104,9 +122,9 @@ const goldenDeck = [
   {type:"tollUp",weight:1.2,text:`통행료 인상: 지정한 내 도시의 빌딩·호텔 통행료가 ${Math.round(TOLL_UP_RATE*100)}% 오릅니다. (도시당 최대 +${Math.round(TOLL_UP_MAX*100)}%)`},
   {type:"halfTollForever",weight:.04,text:"영구 통행료 반값: 이제부터 내가 내는 모든 통행료가 평생 반값입니다!"}
 ];
-for(const card of goldenDeck)if(typeof card.amount==="number")card.amount*=MONEY_SCALE;
+for(const card of goldenDeck)if(typeof card.amount==="number"){card.amount*=MONEY_SCALE;card.text=card.text.replace(/[\d,]+원/,card.amount.toLocaleString()+"원");}
 function makePlayer(id,name,color){return {id,name,color,cash:START_CASH,position:0,properties:[],transports:[],stocks:{},stockCost:{},stockRealized:0,jailed:0,bankrupt:false,freePass:0,jailFree:0,laps:0,halfToll:false,nextCityDouble:false,doubleTollCharges:0,allOrNothing:false};}
-function makeRoom(id,options={}){return {id,players:[],started:false,gameOver:false,winnerId:null,turn:0,rolled:false,turnDeadline:null,hostId:null,pendingDebt:null,visibility:options.visibility||"public",password:options.password||null,title:options.title||"월드 캐피털 방",tiles:tiles.map(t=>({...t})),stocks:STOCKS.map(({name,sector,price,volatility,drift},i)=>({id:i,name,sector,price,base:price,change:0,volatility,drift})),lastNews:null,newsIndex:-1,escapeRoll:false,marketTick:0,log:["월드 캐피털에 오신 것을 환영합니다."],lastRoll:null,goldenIndex:0,fund:0,pendingChoice:null,rollSeq:0,doubleCount:0,extraRoll:false,turnCount:0,newsSeq:0};}
+function makeRoom(id,options={}){return {id,players:[],started:false,gameOver:false,winnerId:null,turn:0,rolled:false,turnDeadline:null,hostId:null,pendingDebt:null,visibility:options.visibility||"public",password:options.password||null,title:options.title||"월드 캐피털 방",tiles:tiles.map(t=>({...t})),stocks:STOCKS.map(({name,sector,price,volatility,drift},i)=>({id:i,name,sector,price,base:price,change:0,volatility,drift})),lastNews:null,newsIndex:-1,lastCard:null,cardSeq:0,escapeRoll:false,marketTick:0,log:["월드 캐피털에 오신 것을 환영합니다."],lastRoll:null,goldenIndex:0,fund:0,pendingChoice:null,rollSeq:0,doubleCount:0,extraRoll:false,turnCount:0,newsSeq:0};}
 function buildingFlags(t){if(Array.isArray(t.buildings))return t.buildings;return [t.level>=1,t.level>=2,t.level>=3];}
 // 통행료 계산식: 건물이 없으면 대지 통행료(t.toll), 있으면 "가장 높은 건물 단계의 건설비 × 배수".
 //   별장 = 별장 건설비 × 1.5 / 빌딩 = 빌딩 건설비 × 2 / 호텔 = 호텔 건설비 × 3  (건설비는 1·2·3단계 = 기본 건설비 × 1·2·3)
@@ -154,6 +172,6 @@ function drawNews(room,source="tile"){
   room.lastNews={text:news.text,summary,tick:Date.now(),seq:room.newsSeq,source};
   return room.lastNews;
 }
-function publicState(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,serverNow:Date.now(),turn:room.turn,rolled:room.rolled,extraRoll:room.extraRoll,doubleCount:room.doubleCount,turnCount:room.turnCount,turnDeadline:room.turnDeadline,lastRoll:room.lastRoll,marketTick:room.marketTick,players:room.players.map(p=>({...p,assets:totalAssets(p,room)})),tiles:room.tiles.map(t=>t.type==="city"?{...t,tollNow:tollFor(t),tier:highestTier(t),tollTable:[0,1,2,3].map(n=>tollAtTier(t,n)),buildingValue:buildingValue(t)}:t.type==="radiation"?{...t,radiationRoundsLeft:t.radiationUntil==null?null:Math.max(1,Math.ceil((t.radiationUntil-room.turnCount)/Math.max(1,room.players.filter(p=>!p.bankrupt).length)))}:{...t}),stocks:room.stocks.map(({volatility,drift,base,...s})=>({...s,limit:s.price>=STOCK_SETTINGS.maxPrice?"max":s.price<=STOCK_SETTINGS.minPrice?"min":null})),log:room.log,turnMs:TURN_MS,hostId:room.hostId,fund:room.fund,lastNews:room.lastNews,escapeRoll:room.escapeRoll,pendingChoice:room.pendingChoice,pendingDebt:room.pendingDebt,gameOver:room.gameOver,winnerId:room.winnerId};}
+function publicState(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,serverNow:Date.now(),turn:room.turn,rolled:room.rolled,extraRoll:room.extraRoll,doubleCount:room.doubleCount,turnCount:room.turnCount,turnDeadline:room.turnDeadline,lastRoll:room.lastRoll,marketTick:room.marketTick,players:room.players.map(p=>({...p,assets:totalAssets(p,room)})),tiles:room.tiles.map(t=>t.type==="city"?{...t,tollNow:tollFor(t),tier:highestTier(t),tollTable:[0,1,2,3].map(n=>tollAtTier(t,n)),buildingValue:buildingValue(t)}:t.type==="radiation"?{...t,radiationRoundsLeft:t.radiationUntil==null?null:Math.max(1,Math.ceil((t.radiationUntil-room.turnCount)/Math.max(1,room.players.filter(p=>!p.bankrupt).length)))}:{...t}),stocks:room.stocks.map(({volatility,drift,base,...s})=>({...s,limit:s.price>=STOCK_SETTINGS.maxPrice?"max":s.price<=STOCK_SETTINGS.minPrice?"min":null})),log:room.log,turnMs:TURN_MS,hostId:room.hostId,fund:room.fund,lastNews:room.lastNews,lastCard:room.lastCard,escapeRoll:room.escapeRoll,pendingChoice:room.pendingChoice,pendingDebt:room.pendingDebt,gameOver:room.gameOver,winnerId:room.winnerId};}
 function roomSummary(room){return {id:room.id,title:room.title,visibility:room.visibility,started:room.started,count:room.players.length,maxPlayers:MAX_PLAYERS,host:room.players.find(p=>p.id===room.hostId)?.name||"방장"};}
-module.exports={goldenDeck,NUKE_FEE,RADIATION_ROUNDS,TOLL_UP_RATE,TOLL_UP_MAX,DOUBLE_TOLL_CHARGES,BUY_STOCK_COUNT,MAX_REDZONES,MIN_CITIES_LEFT,NEWS_EVERY_TURNS,highestTier,tollAtTier,nextPrice,MONEY_SCALE,START_CASH,START_BONUS,TURN_MS,MAX_PLAYERS,tiles,makePlayer,makeRoom,totalAssets,buildingFlags,addLog,updateStocks,drawNews,tollAt,tollFor,buildingValue,publicState,roomSummary};
+module.exports={GIVE_STOCK_COUNT,BOARD_SIZE,BOARD_SIDE,goldenDeck,NUKE_FEE,RADIATION_ROUNDS,TOLL_UP_RATE,TOLL_UP_MAX,DOUBLE_TOLL_CHARGES,BUY_STOCK_COUNT,MAX_REDZONES,MIN_CITIES_LEFT,NEWS_EVERY_TURNS,highestTier,tollAtTier,nextPrice,MONEY_SCALE,START_CASH,START_BONUS,TURN_MS,MAX_PLAYERS,tiles,makePlayer,makeRoom,totalAssets,buildingFlags,addLog,updateStocks,drawNews,tollAt,tollFor,buildingValue,publicState,roomSummary};

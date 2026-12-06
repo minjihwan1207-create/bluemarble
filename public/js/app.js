@@ -17,17 +17,19 @@ let state=null,playerId=null,roomId=null,roomList=[],openTile=null,clockOffset=0
 let selectedStock=0;                 // 내가 고른 주식 (턴이 바뀌어도 유지)
 let travelPick=null,travelListOpen=false,lastChoiceKey=null;
 let busy=0,queue=Promise.resolve();  // 애니메이션 큐 (busy>0 이면 재생 중)
-let seenRollId=null,seenNewsSeq=null,lastActiveId=null,logInit=false,lastBoardSig="";
+let seenRollId=null,seenNewsSeq=null,seenCardSeq=null,lastActiveId=null,logInit=false,lastBoardSig="";
 const displayPos={},salaryPending={},pawnEls={};
 let tileEls=[];
 
 const regionColors={"유럽":"#a78bfa","아시아":"#f472b6","북아메리카":"#60a5fa","남아메리카":"#34d399","아프리카":"#fb923c","오세아니아":"#facc15"};
-const positions=[];for(let c=0;c<16;c++)positions.push([1,c+1]);for(let r=2;r<16;r++)positions.push([r,16]);for(let c=16;c>=1;c--)positions.push([16,c]);for(let r=15;r>=2;r--)positions.push([r,1]);
+const SIDE=26;   // 한 변 26칸 → 4×25 = 100칸 (server/game.js 의 BOARD_SIDE 와 같아야 함)
+const positions=[];for(let c=1;c<=SIDE;c++)positions.push([1,c]);for(let r=2;r<=SIDE;r++)positions.push([r,SIDE]);for(let c=SIDE-1;c>=1;c--)positions.push([SIDE,c]);for(let r=SIDE-1;r>=2;r--)positions.push([r,1]);
+const N=()=>state?.tiles?.length||positions.length;   // 보드 칸 수
 const SHORT={"사회복지기금":"기금","황금열쇠":"열쇠","우주여행":"우주","국제철도":"철도","퀸 엘리자베스호":"퀸호","콩코드 여객기":"콩코드","컬럼비아호":"컬럼","행운카드":"행운","출발지":"출발"};
 const shortName=n=>SHORT[n]||(n.length>3?n.slice(0,2):n);
 const TYPE_ICON={start:"🏁",key:"🔑",news:"📰",island:"🏝️",bank:"🏦",tax:"💸",space:"🚀",fund:"🤝",chance:"🍀",redzone:"☠️",radiation:"☢️"};
 const TRANSPORT_ICON={concorde:"✈️",queen:"🚢",columbia:"🚀",rail:"🚆"};
-const TYPE_SUB={start:"월급",key:"황금열쇠",news:"뉴스",island:"대기",bank:"보너스",tax:"납부",space:"우주여행",fund:"기금",chance:"랜덤",redzone:"폐허",radiation:"30만"};
+const TYPE_SUB={start:"월급",key:"황금열쇠",news:"뉴스",island:"대기",bank:"보너스",tax:"5%",space:"우주여행",fund:"기금",chance:"랜덤",redzone:"폐허",radiation:"30만"};
 const BUILD_NAMES=["별장","빌딩","호텔"],BUILD_ICONS=["🏠","🏢","🏨"],BUILD_KEYS=["villa","building","hotel"];
 const PIPS={0:[],1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
 
@@ -108,8 +110,8 @@ function hopPawn(pid){const el=pawnEls[pid];if(!el||document.hidden)return;const
 // 한 칸씩 걸어서 이동 (dir=1 앞으로, -1 뒤로)
 async function walk(pid,target,dir){
   let k=0,guard=0;const vol=pid===playerId?1:.65;
-  while(displayPos[pid]!==target&&guard++<62){
-    displayPos[pid]=(displayPos[pid]+dir+60)%60;layoutPawns();updateHere();hopPawn(pid);Sound.step(k++,vol);
+  while(displayPos[pid]!==target&&guard++<N()+2){
+    displayPos[pid]=(displayPos[pid]+dir+N())%N();layoutPawns();updateHere();hopPawn(pid);Sound.step(k++,vol);
     if(dir>0&&displayPos[pid]===0&&salaryPending[pid]){delete salaryPending[pid];Sound.play("salary",pid===playerId?1:.4);}   // 출발지를 지나는 순간 월급 효과음
     await wait(STEP_MS);
   }
@@ -125,8 +127,8 @@ async function warp(pid,target){
 }
 async function animateTo(pid,target){
   const cur=displayPos[pid];if(cur===undefined){displayPos[pid]=target;layoutPawns();return;}if(cur===target)return;
-  const fwd=(target-cur+60)%60;
-  if(fwd<=12)await walk(pid,target,1);else if(60-fwd<=4)await walk(pid,target,-1);else await warp(pid,target);
+  const fwd=(target-cur+N())%N();
+  if(fwd<=12)await walk(pid,target,1);else if(N()-fwd<=4)await walk(pid,target,-1);else await warp(pid,target);
 }
 async function settlePositions(){for(const p of state.players){if(p.bankrupt)continue;if(displayPos[p.id]!==p.position)await animateTo(p.id,p.position);}layoutPawns();updateHere();}
 
@@ -147,10 +149,11 @@ async function playDice(roll){
   if(roll.double)Sound.play("double");
   await wait(420);
 }
-async function playRoll(roll){
+async function playRoll(roll,card){
   await playDice(roll);
   const pid=roll.playerId;
-  if(roll.steps>0&&displayPos[pid]!==undefined)await walk(pid,(displayPos[pid]+roll.steps)%60,1);   // 주사위 눈만큼 한 칸씩
+  if(roll.steps>0&&displayPos[pid]!==undefined)await walk(pid,(displayPos[pid]+roll.steps)%N(),1);   // 주사위 눈만큼 한 칸씩
+  if(card)await showCard(card);                                                                      // 도착한 칸이 황금열쇠/행운카드면 카드 팝업
   await settlePositions();                                                                          // 카드/우주여행 등 추가 이동
 }
 function renderDice(){
@@ -162,7 +165,7 @@ function renderDice(){
 function initTracking(s){
   Object.keys(displayPos).forEach(k=>delete displayPos[k]);Object.keys(salaryPending).forEach(k=>delete salaryPending[k]);
   s.players.forEach(p=>displayPos[p.id]=p.position);
-  seenRollId=s.lastRoll?.id??null;seenNewsSeq=s.lastNews?.seq??null;
+  seenRollId=s.lastRoll?.id??null;seenNewsSeq=s.lastNews?.seq??null;seenCardSeq=s.lastCard?.seq??null;
   lastActiveId=s.started&&!s.gameOver?s.players[s.turn]?.id:null;
   logInit=false;lastBoardSig="";
 }
@@ -172,8 +175,10 @@ function processEvents(prev,s){
   s.players.forEach(p=>{const o=prev.players.find(x=>x.id===p.id);if(o&&(p.laps||0)>(o.laps||0))salaryPending[p.id]=true;});
   // 1) 주사위·이동
   const roll=s.lastRoll&&s.lastRoll.id!==seenRollId?s.lastRoll:null;
-  if(roll){seenRollId=roll.id;enqueue(()=>playRoll(roll));}
-  else if(s.players.some(p=>!p.bankrupt&&displayPos[p.id]!==p.position))enqueue(settlePositions);
+  const card=s.lastCard&&s.lastCard.seq!==seenCardSeq?s.lastCard:null;   // 새로 뽑힌 황금열쇠 / 행운카드
+  if(card)seenCardSeq=card.seq;
+  if(roll){seenRollId=roll.id;enqueue(()=>playRoll(roll,card));}          // 칸에 도착한 직후(카드로 순간이동하기 전)에 카드를 보여준다
+  else{if(s.players.some(p=>!p.bankrupt&&displayPos[p.id]!==p.position))enqueue(settlePositions);if(card)enqueue(()=>showCard(card));}
   // 2) 월급(이동 없이 받은 경우)
   if(Object.keys(salaryPending).length)enqueue(async()=>{for(const pid of Object.keys(salaryPending)){Sound.play("salary",pid===playerId?1:.4);delete salaryPending[pid];}await wait(250);});
   // 3) 도시/건물/주식 효과음
@@ -190,6 +195,28 @@ function processEvents(prev,s){
   const active=s.started&&!s.gameOver?s.players[s.turn]?.id:null;
   if(active!==lastActiveId){lastActiveId=active;if(active&&active===playerId)enqueue(myTurnAlert);}
 }
+/* ───────── 황금열쇠 / 행운카드 팝업 (모든 플레이어 화면에 표시) ───────── */
+const KEY_ICON={money:"💰",pay:"💸",moveTo:"🧭",moveBackward:"⏪",moveForward:"⏩",travel:"✈️",space:"🚀",freePass:"🎫",jailFree:"🗝️",fund:"🤝",collect:"🎂",repair:"🔧",worldTour:"🌍",halfSale:"🏷️",payEach:"🎉",stockLiquidate:"💥",stockBuy:"📈",stockSwap:"🔄",stockGive:"🎁",redzone:"☠️",nextTollDouble:"😈",myTollDouble:"📈",allOrNothing:"🎰",nuke:"☢️",tollUp:"💹",halfTollForever:"💎"};
+const KEY_TITLE={money:"보너스",pay:"지출",moveTo:"이동",moveBackward:"뒤로 이동",moveForward:"앞으로 이동",travel:"여행",space:"우주여행",freePass:"우대권",jailFree:"탈출권",fund:"기금 배당",collect:"생일 축하",repair:"건물 점검",worldTour:"세계일주",halfSale:"반액 매각",payEach:"생일 파티",stockLiquidate:"주식 강제 청산",stockBuy:"묻지마 투자",stockSwap:"주식 맞교환",stockGive:"주식 나눔",redzone:"레드존 선포",nextTollDouble:"불운의 저주",myTollDouble:"통행료 폭등",allOrNothing:"모 아니면 도",nuke:"핵 발사",tollUp:"통행료 인상",halfTollForever:"영구 통행료 반값"};
+const BAD_KEYS=new Set(["pay","repair","payEach","stockGive","stockLiquidate","redzone","nextTollDouble","halfSale","moveBackward"]);
+let cardClose=null;
+function showCard(c){
+  return new Promise(resolve=>{
+    const el=$("cardPop"),mine=c.playerId===playerId,chance=c.kind==="chance";
+    const bad=chance?(c.amount<0):BAD_KEYS.has(c.type);
+    const icon=chance?(c.amount>0?"🍀":c.amount<0?"🌧️":"🍀"):(KEY_ICON[c.type]||"🔑");
+    const title=chance?"행운카드":"황금열쇠",sub=chance?(c.amount>0?"행운!":c.amount<0?"불운…":"평범한 하루"):(KEY_TITLE[c.type]||"카드");
+    const amt=chance&&c.amount?`<div class="cp-amount ${c.amount>0?"up":"down"}">${c.amount>0?"+":"-"}${money(Math.abs(c.amount))}</div>`:"";
+    el.className=`card-pop ${chance?"chance":"key"} ${bad?"bad":"good"} ${mine?"mine":""}`;
+    el.innerHTML=`<div class="cp-card"><div class="cp-head">${chance?"🍀":"🔑"} ${title}</div><div class="cp-icon">${icon}</div><div class="cp-sub">${esc(sub)}</div>${amt}<div class="cp-text">${esc(c.text)}</div><div class="cp-who"><i class="dot" style="background:${esc(c.color||"#fff")}"></i>${mine?"내가 뽑은 카드예요!":`${esc(c.playerName)}님이 뽑은 카드`}</div><div class="cp-hint">화면을 누르면 닫혀요</div></div>`;
+    Sound.play(bad?"cardBad":"card",mine?1:.6);
+    if(document.hidden){resolve();return;}
+    let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(tm);el.classList.remove("show");cardClose=null;el.onclick=null;setTimeout(resolve,180);};
+    const tm=setTimeout(finish,mine?4800:3600);
+    cardClose=finish;el.onclick=finish;
+    restartAnim(el,"show");
+  });
+}
 async function showNews(n){
   Sound.play("news");const el=$("newsPop");
   el.innerHTML=`<b>${n.source==="periodic"?"📰 정기 뉴스 속보":"📰 뉴스 속보"}</b>${esc(n.text)}${n.summary?`<small>${esc(n.summary)}</small>`:""}`;restartAnim(el,"show");await wait(500);
@@ -205,7 +232,7 @@ async function myTurnAlert(){
 }
 
 /* ───────── 칸 정보 모달 ───────── */
-const TILE_INFO={start:"출발지를 통과할 때마다 +500,000원. 한 바퀴를 돌면 후반전에 들어서서 건물을 지을 수 있습니다.",bank:"도착하면 +100,000원을 받습니다.",tax:"도착하면 -150,000원을 납부합니다.",fund:"도착하면 90,000원을 사회복지기금으로 냅니다. 황금열쇠의 기금 배당 카드로 누적액을 받을 수 있습니다.",chance:"도착하면 -100,000원 ~ +200,000원 사이의 행운 이벤트가 일어납니다.",key:"도착하면 황금열쇠 카드를 한 장 뽑아 효과를 적용합니다.",island:"도착하면 무인도에 갇힙니다. 최대 3회 탈출을 시도할 수 있고, 더블이 나오면 즉시 탈출한 뒤 주사위를 한 번 더 굴려 나온 눈만큼 이동합니다.",news:"도착하면 무작위 뉴스가 발표되고, 관련 종목의 주가가 변동합니다. (3턴마다 정기 뉴스도 자동 발표)",space:"도착하면 보드에서 원하는 도시 칸을 눌러 이동할 수 있습니다.",redzone:"레드존 카드로 도시가 건물과 함께 사라진 자리입니다. 영구적인 폐허이며 도착해도 아무 일도 일어나지 않습니다.",radiation:"핵 공격으로 도시와 건물이 모두 파괴된 방사능 땅입니다. 도착하면 은행에 300,000원을 냅니다. (핵을 쏜 사람도 예외 없음) 시간이 지나면 정화되어 다시 빈 도시가 됩니다."};
+const TILE_INFO={start:"출발지를 통과할 때마다 +500,000원. 한 바퀴를 돌면 후반전에 들어서서 건물을 지을 수 있습니다.",bank:"도착하면 +100,000원을 받습니다.",tax:"도착하면 내 총자산(현금·도시·건물·이동수단·주식)의 5%를 세금으로 납부합니다.",fund:"도착하면 90,000원을 사회복지기금으로 냅니다. 황금열쇠의 기금 배당 카드로 누적액을 받을 수 있습니다.",chance:"도착하면 -500,000원 ~ +500,000원 사이의 행운 이벤트가 일어납니다.",key:"도착하면 황금열쇠 카드를 한 장 뽑아 효과를 적용합니다.",island:"도착하면 무인도에 갇힙니다. 최대 3회 탈출을 시도할 수 있고, 더블이 나오면 즉시 탈출한 뒤 주사위를 한 번 더 굴려 나온 눈만큼 이동합니다.",news:"도착하면 무작위 뉴스가 발표되고, 관련 종목의 주가가 변동합니다. (3턴마다 정기 뉴스도 자동 발표)",space:"도착하면 보드에서 원하는 도시 칸을 눌러 이동할 수 있습니다.",redzone:"레드존 카드로 도시가 건물과 함께 사라진 자리입니다. 영구적인 폐허이며 도착해도 아무 일도 일어나지 않습니다.",radiation:"핵 공격으로 도시와 건물이 모두 파괴된 방사능 땅입니다. 도착하면 은행에 300,000원을 냅니다. (핵을 쏜 사람도 예외 없음) 시간이 지나면 정화되어 다시 빈 도시가 됩니다."};
 function ownerLabel(t){if(!t.owner)return"소유자 없음";const o=state.players.find(p=>p.id===t.owner);return`<i class="dot" style="background:${o?.color||"#fff"}"></i>${esc(o?.name||"플레이어")}${o?.id===playerId?" (나)":""}`;}
 function renderTileModal(){
   const m=$("tileModal");if(openTile===null||!state||!state.tiles[openTile]){m.classList.add("hidden");return;}
@@ -286,7 +313,7 @@ function renderSell(){
   if(!debt&&!myTurn){panel.classList.add("hidden");return;}
   panel.classList.remove("hidden");panel.classList.toggle("debt-panel",!!debt);const m=me();
   $("sellTitle").textContent=debt?"⚠️ 자산 정리":"💰 자산 매각";
-  $("debtInfo").textContent=debt?`${debt.reason} ${money(debt.amount)}을 납부해야 합니다. 현재 현금 ${money(m.cash)}. 부족한 금액을 마련할 수 있도록 자산을 매각하세요.`:"내 차례에는 보유한 건물·도시·이동수단을 자유롭게 팔 수 있습니다. 도시를 팔면 건물 가치도 함께 환급됩니다.";
+  $("debtInfo").textContent=debt?`${debt.reason} ${money(debt.amount)}을 납부해야 합니다. 현재 현금 ${money(m.cash)}. 부족한 금액을 마련할 수 있도록 자산을 매각하세요. (📈 주식 패널에서 일부만 사고팔 수도 있어요 — 거래 중에도 시간은 멈춰 있습니다)`:"내 차례에는 보유한 건물·도시·이동수단을 자유롭게 팔 수 있습니다. 도시를 팔면 건물 가치도 함께 환급됩니다.";
   const actions=[],add=(label,btn,data,text)=>actions.push(`<div class="debt-asset"><span>${label}</span><button ${data} data-label="${esc(text)}">${btn}</button></div>`);
   if(debt)for(const [id,qty] of Object.entries(m.stocks||{})){if(qty>0){const st=state.stocks[Number(id)];actions.push(`<div class="debt-asset"><span>주식 ${esc(st.name)} · ${qty}주</span><button data-kind="stock" data-stock="${id}" data-qty="${qty}" data-label="${esc(st.name)} ${qty}주 전량 매도">전량 매도 (${money(st.price*qty)})</button></div>`);}}
   for(const t of state.tiles.filter(t=>t.owner===playerId)){
@@ -445,7 +472,7 @@ $("rulesBtn").onclick=()=>$("rulesModal").classList.remove("hidden");$("rulesClo
 $("rulesModal").addEventListener("click",e=>{if(e.target===$("rulesModal"))$("rulesModal").classList.add("hidden");});
 function closeTileModal(){openTile=null;renderTileModal();}
 $("tileModalClose").onclick=closeTileModal;$("tileModal").addEventListener("click",e=>{if(e.target===$("tileModal"))closeTileModal();});
-document.addEventListener("keydown",e=>{if(confirmResolve){if(e.key==="Escape")closeConfirm(false);else if(e.key==="Enter")closeConfirm(true);return;}if(e.key==="Escape"){closeTileModal();$("rulesModal").classList.add("hidden");if(travelListOpen){travelListOpen=false;render();}}});
+document.addEventListener("keydown",e=>{if(confirmResolve){if(e.key==="Escape")closeConfirm(false);else if(e.key==="Enter")closeConfirm(true);return;}if(e.key==="Escape"){closeTileModal();$("rulesModal").classList.add("hidden");if(cardClose)cardClose();if(travelListOpen){travelListOpen=false;render();}}});
 try{if(sessionStorage.getItem("wc_rot")==="1")$("rotateHint").classList.add("hidden");}catch(e){}
 $("rotateHintClose").onclick=()=>{$("rotateHint").classList.add("hidden");try{sessionStorage.setItem("wc_rot","1");}catch(e){}};
 // 화면 크기/회전이 바뀌면 말 위치를 다시 계산

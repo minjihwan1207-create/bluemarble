@@ -5,7 +5,7 @@
 // ============================================================
 const {
   goldenDeck, NUKE_FEE, RADIATION_ROUNDS, TOLL_UP_RATE, TOLL_UP_MAX,
-  BUY_STOCK_COUNT, MAX_REDZONES, MIN_CITIES_LEFT, DOUBLE_TOLL_CHARGES, tollFor
+  BUY_STOCK_COUNT, GIVE_STOCK_COUNT, MAX_REDZONES, MIN_CITIES_LEFT, DOUBLE_TOLL_CHARGES, tollFor
 } = require("./game");
 
 const PICK_EXTEND_MS = 30000;   // 대상 지정 창이 뜨면 최소 이만큼은 시간을 준다
@@ -82,12 +82,19 @@ function createGolden({ addLog, charge, moveTo, getTileByName, startTravelChoice
     to.stocks[id] = (to.stocks[id] || 0) + 1; to.stockCost[id] = (to.stockCost[id] || 0) + s.price;
     return true;
   }
-  // 다른 플레이어 한 명마다 내 보유 주식 중 무작위 종목 1주씩 준다. (받는 순서는 무작위, 주식이 떨어지면 거기서 끝)
+  // 다른 플레이어 한 명마다 내 보유 주식 GIVE_STOCK_COUNT(5)주씩 준다. 한 종목이 모자라면 다른 보유 종목으로 채우고, 주식이 다 떨어지면 거기서 끝.
   function giveStocks(room, p) {
     const targets = shuffle(others(room, p)), gifts = [];
     for (const to of targets) {
-      const held = Object.keys(p.stocks).filter(k => p.stocks[k] > 0); if (!held.length) break;
-      const id = +pickOne(held); if (giveShare(room, p, to, id)) gifts.push(`${room.stocks[id].name}→${to.name}`);
+      let need = GIVE_STOCK_COUNT; const got = {};
+      while (need > 0) {
+        const held = Object.keys(p.stocks).filter(k => p.stocks[k] > 0); if (!held.length) break;
+        const id = +pickOne(held), q = Math.min(need, p.stocks[id]);
+        for (let i = 0; i < q; i++) giveShare(room, p, to, id);
+        got[id] = (got[id] || 0) + q; need -= q;
+      }
+      const txt = Object.entries(got).map(([id, q]) => `${room.stocks[id].name} ${q}주`).join("+");
+      if (txt) gifts.push(`${txt}→${to.name}`); else break;
     }
     addLog(room, gifts.length ? `🎁 ${p.name}님이 주식을 나눠줬습니다: ${gifts.join(", ")}` : `${p.name}님은 나눠줄 주식이 없습니다.`);
   }
@@ -153,6 +160,9 @@ function createGolden({ addLog, charge, moveTo, getTileByName, startTravelChoice
   // ── 카드 한 장 뽑아서 효과 적용 ──
   function drawGolden(room, p) {
     const card = pickCard(room, p); room.goldenIndex++;
+    // 모든 플레이어 화면에 "누가 어떤 황금열쇠를 뽑았는지" 팝업으로 띄우기 위한 기록 (seq 가 바뀌면 새 카드)
+    room.cardSeq = (room.cardSeq || 0) + 1;
+    room.lastCard = { seq: room.cardSeq, kind: "key", type: card.type, text: card.text, playerId: p.id, playerName: p.name, color: p.color };
     addLog(room, `🔑 황금열쇠: ${card.text}`);
     switch (card.type) {
       case "money": p.cash += card.amount; break;
@@ -165,8 +175,8 @@ function createGolden({ addLog, charge, moveTo, getTileByName, startTravelChoice
         if (target !== undefined) moveTo(room, p, target, { salary: card.target !== "island" });
         break;
       }
-      case "moveBackward": moveTo(room, p, (p.position - card.steps + 60) % 60, { salary: false }); break;
-      case "moveForward": moveTo(room, p, (p.position + card.steps) % 60, { salary: true }); break;
+      case "moveBackward": moveTo(room, p, (p.position - card.steps + room.tiles.length) % room.tiles.length, { salary: false }); break;
+      case "moveForward": moveTo(room, p, (p.position + card.steps) % room.tiles.length, { salary: true }); break;
       case "travel": startTravelChoice(room, p, card.transportId, card.text); break;
       case "space": startTravelChoice(room, p, "columbia", card.text); break;
       case "freePass": p.freePass++; break;
