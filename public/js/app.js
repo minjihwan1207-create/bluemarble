@@ -29,7 +29,7 @@ const SHORT={"사회복지기금":"기금","황금열쇠":"열쇠","우주여행
 const shortName=n=>SHORT[n]||(n.length>3?n.slice(0,2):n);
 const TYPE_ICON={start:"🏁",key:"🔑",news:"📰",island:"🏝️",bank:"🏦",tax:"💸",space:"🚀",fund:"🤝",chance:"🍀",redzone:"☠️",radiation:"☢️"};
 const TRANSPORT_ICON={concorde:"✈️",queen:"🚢",columbia:"🚀",rail:"🚆"};
-const TYPE_SUB={start:"월급",key:"황금열쇠",news:"뉴스",island:"대기",bank:"보너스",tax:"5%",space:"우주여행",fund:"기금",chance:"랜덤",redzone:"폐허",radiation:"30만"};
+const TYPE_SUB={start:"월급",key:"황금열쇠",news:"뉴스",island:"대기",bank:"카드",tax:"5%",space:"우주여행",fund:"기금",chance:"랜덤",redzone:"폐허",radiation:"30만"};
 const BUILD_NAMES=["별장","빌딩","호텔"],BUILD_ICONS=["🏠","🏢","🏨"],BUILD_KEYS=["villa","building","hotel"];
 const PIPS={0:[],1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
 
@@ -202,13 +202,13 @@ const BAD_KEYS=new Set(["pay","repair","payEach","stockGive","stockLiquidate","r
 let cardClose=null;
 function showCard(c){
   return new Promise(resolve=>{
-    const el=$("cardPop"),mine=c.playerId===playerId,chance=c.kind==="chance";
+    const el=$("cardPop"),mine=c.playerId===playerId,bankC=c.kind==="bank",chance=c.kind==="chance"||bankC;
     const bad=chance?(c.amount<0):BAD_KEYS.has(c.type);
-    const icon=chance?(c.amount>0?"🍀":c.amount<0?"🌧️":"🍀"):(KEY_ICON[c.type]||"🔑");
-    const title=chance?"행운카드":"황금열쇠",sub=chance?(c.amount>0?"행운!":c.amount<0?"불운…":"평범한 하루"):(KEY_TITLE[c.type]||"카드");
+    const icon=bankC?(c.amount>=0?"💰":"💸"):chance?(c.amount>0?"🍀":c.amount<0?"🌧️":"🍀"):(KEY_ICON[c.type]||"🔑");
+    const title=bankC?"은행 카드":chance?"행운카드":"황금열쇠",sub=bankC?c.title:chance?(c.amount>0?"행운!":c.amount<0?"불운…":"평범한 하루"):(KEY_TITLE[c.type]||"카드");
     const amt=chance&&c.amount?`<div class="cp-amount ${c.amount>0?"up":"down"}">${c.amount>0?"+":"-"}${money(Math.abs(c.amount))}</div>`:"";
-    el.className=`card-pop ${chance?"chance":"key"} ${bad?"bad":"good"} ${mine?"mine":""}`;
-    el.innerHTML=`<div class="cp-card"><div class="cp-head">${chance?"🍀":"🔑"} ${title}</div><div class="cp-icon">${icon}</div><div class="cp-sub">${esc(sub)}</div>${amt}<div class="cp-text">${esc(c.text)}</div><div class="cp-who"><i class="dot" style="background:${esc(c.color||"#fff")}"></i>${mine?"내가 뽑은 카드예요!":`${esc(c.playerName)}님이 뽑은 카드`}</div><div class="cp-hint">화면을 누르면 닫혀요</div></div>`;
+    el.className=`card-pop ${bankC?"bank":chance?"chance":"key"} ${bad?"bad":"good"} ${mine?"mine":""}`;
+    el.innerHTML=`<div class="cp-card"><div class="cp-head">${bankC?"🏦":chance?"🍀":"🔑"} ${title}</div><div class="cp-icon">${icon}</div><div class="cp-sub">${esc(sub)}</div>${amt}<div class="cp-text">${esc(c.text)}</div><div class="cp-who"><i class="dot" style="background:${esc(c.color||"#fff")}"></i>${mine?"내가 뽑은 카드예요!":`${esc(c.playerName)}님이 뽑은 카드`}</div><div class="cp-hint">화면을 누르면 닫혀요</div></div>`;
     Sound.play(bad?"cardBad":"card",mine?1:.6);
     if(document.hidden){resolve();return;}
     let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(tm);el.classList.remove("show");cardClose=null;el.onclick=null;setTimeout(resolve,180);};
@@ -232,7 +232,7 @@ async function myTurnAlert(){
 }
 
 /* ───────── 칸 정보 모달 ───────── */
-const TILE_INFO={start:"출발지를 통과할 때마다 +500,000원. 한 바퀴를 돌면 후반전에 들어서서 건물을 지을 수 있습니다.",bank:"도착하면 +100,000원을 받습니다.",tax:"도착하면 내 총자산(현금·도시·건물·이동수단·주식)의 5%를 세금으로 납부합니다.",fund:"도착하면 90,000원을 사회복지기금으로 냅니다. 황금열쇠의 기금 배당 카드로 누적액을 받을 수 있습니다.",chance:"도착하면 -500,000원 ~ +500,000원 사이의 행운 이벤트가 일어납니다.",key:"도착하면 황금열쇠 카드를 한 장 뽑아 효과를 적용합니다.",island:"도착하면 무인도에 갇힙니다. 최대 3회 탈출을 시도할 수 있고, 더블이 나오면 즉시 탈출한 뒤 주사위를 한 번 더 굴려 나온 눈만큼 이동합니다.",news:"도착하면 무작위 뉴스가 발표되고, 관련 종목의 주가가 변동합니다. (3턴마다 정기 뉴스도 자동 발표)",space:"도착하면 보드에서 원하는 도시 칸을 눌러 이동할 수 있습니다.",redzone:"레드존 카드로 도시가 건물과 함께 사라진 자리입니다. 영구적인 폐허이며 도착해도 아무 일도 일어나지 않습니다.",radiation:"핵 공격으로 도시와 건물이 모두 파괴된 방사능 땅입니다. 도착하면 은행에 300,000원을 냅니다. (핵을 쏜 사람도 예외 없음) 시간이 지나면 정화되어 다시 빈 도시가 됩니다."};
+const TILE_INFO={start:"출발지를 통과할 때마다 +500,000원. 한 바퀴를 돌면 후반전에 들어서서 건물을 지을 수 있습니다.",bank:"도착하면 은행 카드를 한 장 뽑습니다. 예금·적금 이자나 만기금을 받을 수도, 대출 이자·수수료를 낼 수도 있어요.",tax:"도착하면 내 총자산(현금·도시·건물·이동수단·주식)의 5%를 세금으로 납부합니다.",fund:"도착하면 90,000원을 사회복지기금으로 냅니다. 황금열쇠의 기금 배당 카드로 누적액을 받을 수 있습니다.",chance:"도착하면 -500,000원 ~ +500,000원 사이의 행운 이벤트가 일어납니다.",key:"도착하면 황금열쇠 카드를 한 장 뽑아 효과를 적용합니다.",island:"도착하면 무인도에 갇힙니다. 최대 3회 탈출을 시도할 수 있고, 더블이 나오면 즉시 탈출한 뒤 주사위를 한 번 더 굴려 나온 눈만큼 이동합니다.",news:"도착하면 무작위 뉴스가 발표되고, 관련 종목의 주가가 변동합니다. (3턴마다 정기 뉴스도 자동 발표)",space:"도착하면 보드에서 원하는 도시 칸을 눌러 이동할 수 있습니다.",redzone:"레드존 카드로 도시가 건물과 함께 사라진 자리입니다. 영구적인 폐허이며 도착해도 아무 일도 일어나지 않습니다.",radiation:"핵 공격으로 도시와 건물이 모두 파괴된 방사능 땅입니다. 도착하면 은행에 300,000원을 냅니다. (핵을 쏜 사람도 예외 없음) 시간이 지나면 정화되어 다시 빈 도시가 됩니다."};
 function ownerLabel(t){if(!t.owner)return"소유자 없음";const o=state.players.find(p=>p.id===t.owner);return`<i class="dot" style="background:${o?.color||"#fff"}"></i>${esc(o?.name||"플레이어")}${o?.id===playerId?" (나)":""}`;}
 function renderTileModal(){
   const m=$("tileModal");if(openTile===null||!state||!state.tiles[openTile]){m.classList.add("hidden");return;}

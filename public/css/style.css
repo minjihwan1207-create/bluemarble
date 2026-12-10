@@ -348,3 +348,7 @@ body.zooming{overflow:hidden}
 .end-row .nm{display:flex;align-items:center}.end-row .as{font-variant-numeric:tabular-nums}
 .end-btns{display:flex;gap:10px;margin-top:4px}.end-btns button{flex:1;padding:14px;font-size:16px}
 .end-btns button{white-space:nowrap;font-size:15px}
+
+/* 🏦 은행 카드 팝업 (파랑) */
+.card-pop.bank .cp-card{color:#06223f;background:linear-gradient(150deg,#e3f2ff,#8fc6f5 55%,#3e8fdc);border-color:#eaf6ff;box-shadow:0 0 0 4px #3e8fdc55,0 24px 80px #000c,0 0 70px #69baff77}
+.card-pop.bank.bad .cp-card{color:#2b0d0d;background:linear-gradient(150deg,#ffe3e0,#f4a39b 55%,#d8574b);border-color:#ffe9e6;box-shadow:0 0 0 4px #d8574b55,0 24px 80px #000c,0 0 70px #ff7b6e55}

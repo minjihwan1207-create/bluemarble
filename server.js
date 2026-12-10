@@ -7,7 +7,25 @@ const {GOAL_MIN,GOAL_MAX,GOAL_STEP,totalAssets,makePlayer,NUKE_FEE,makeRoom,addL
 const app=express(),server=http.createServer(app),io=new Server(server,{cors:{origin:true}});
 app.use(express.static("public"));app.get("/health",(req,res)=>res.json({ok:true,service:"world-capital"}));
 // ── 칸 금액 / 시간 설정 (여기 숫자만 고치면 바뀝니다) ─────────────────
-const BANK_BONUS=100000;                 // 은행 칸: 받는 금액
+// 🏦 은행 칸: 은행 카드를 한 장 뽑는다 (행운카드처럼 모든 플레이어 화면에 팝업). 평균 기대값은 예전 고정 보너스(+100,000원) 정도.
+//   w: 뽑힐 가중치 / amount: 고정 금액(+받음 −냄) / calc: 상황별 금액 계산 (현금·총자산 비율)
+const BANK_CARDS=[
+  {w:3,title:"예금 이자",amount:100000,text:"예금 이자 {n}원이 입금되었습니다."},
+  {w:2,title:"적금 이자",amount:150000,text:"적금 이자 {n}원이 입금되었습니다."},
+  {w:2,title:"정기예금 만기",amount:300000,text:"정기예금이 만기되어 {n}원을 받습니다."},
+  {w:1,title:"우수 고객 이벤트",amount:500000,text:"우수 고객으로 선정되어 축하금 {n}원을 받습니다!"},
+  {w:2,title:"현금 이자",calc:(p)=>Math.max(50000,Math.round(p.cash*0.05/100)*100),text:"보유 현금의 5%에 해당하는 이자 {n}원을 받습니다."},
+  {w:2,title:"대출 이자",amount:-200000,text:"대출 이자 {n}원을 납부합니다."},
+  {w:1.5,title:"계좌 수수료",amount:-100000,text:"계좌 관리 수수료 {n}원을 납부합니다."},
+  {w:1,title:"연체 수수료",calc:(p,room)=>-Math.max(50000,Math.round(totalAssets(p,room)*0.02/100)*100),text:"연체 수수료로 총자산의 2%, {n}원을 납부합니다."}
+];
+function drawBankCard(room,p){
+  let r=Math.random()*BANK_CARDS.reduce((a,c)=>a+c.w,0),card=BANK_CARDS[0];for(const c of BANK_CARDS){r-=c.w;if(r<=0){card=c;break;}}
+  const amount=card.calc?card.calc(p,room):card.amount,text=card.text.replace("{n}",Math.abs(amount).toLocaleString());
+  room.cardSeq=(room.cardSeq||0)+1;room.lastCard={seq:room.cardSeq,kind:"bank",title:card.title,amount,text,playerId:p.id,playerName:p.name,color:p.color};
+  addLog(room,`🏦 은행 카드 [${card.title}] ${p.name}님: ${text}`);
+  if(amount>0)p.cash+=amount;else if(amount<0)charge(room,p,-amount,null,"은행 수수료");
+}
 const TAX_RATE=0.05;                     // 세금 칸: 내 총자산(현금+도시·건물+이동수단+주식)의 이 비율을 낸다 (0.05 = 5%)
 const CHANCE_MIN=-500000,CHANCE_MAX=500000,CHANCE_STEP=10000;   // 행운카드: 이 범위에서 무작위 (만원 단위)
 const AFTER_AUTO_ROLL_MS=12000;          // 시간 초과로 자동 굴림이 일어난 뒤 구매 등을 할 수 있는 여유 시간
@@ -113,7 +131,7 @@ function resolveLanding(room,p,{skipPurchase=false}={}){const tile=room.tiles[p.
     else if(!tile.owner)addLog(room,`${p.name}님이 ${tile.name}에 도착했습니다. 구매 버튼으로 소유할 수 있습니다.`);
     else addLog(room,`${p.name}님이 자신이 소유한 ${tile.name}에 도착했습니다.`);
   }else if(tile.type==="tax"){const assets=totalAssets(p,room),fee=Math.round(assets*TAX_RATE/100)*100;addLog(room,`🧾 ${p.name}님의 총자산 ${assets.toLocaleString()}원의 ${Math.round(TAX_RATE*100)}%가 세금으로 부과됩니다.`);charge(room,p,fee,null,"세금");}
-  else if(tile.type==="bank"){p.cash+=BANK_BONUS;addLog(room,`${p.name}님이 은행 보너스 ${BANK_BONUS.toLocaleString()}원을 받았습니다.`);}
+  else if(tile.type==="bank"){drawBankCard(room,p);}
   else if(tile.type==="fund"){charge(room,p,90000,null,"사회복지기금");room.fund+=90000;addLog(room,`${p.name}님이 사회복지기금에 기부했습니다. 누적 기금 ${room.fund.toLocaleString()}원.`);}
   else if(tile.type==="chance"){const steps=Math.round((CHANCE_MAX-CHANCE_MIN)/CHANCE_STEP),amount=CHANCE_MIN+Math.floor(Math.random()*(steps+1))*CHANCE_STEP;
     // 모든 플레이어 화면에 행운카드 팝업을 띄우기 위한 기록 (seq 가 바뀌면 새 카드)

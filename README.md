@@ -43,7 +43,7 @@ npm.cmd start
 | 칸 | 효과 |
 |---|---|
 | 출발지 | 통과 시 +500,000원 |
-| 은행 | +100,000원 |
+| 은행 | 은행 카드 1장 (+100,000~+500,000원 또는 대출 이자·수수료 −100,000~−200,000원 등, 팝업 표시) |
 | 세금 | 총자산(현금+도시·건물+이동수단+주식)의 5% |
 | 사회복지기금 | -90,000원 (기금으로 적립) |
 | 행운카드 | -500,000 ~ +500,000원 (10,000원 단위 무작위, 결과 팝업) |
@@ -75,7 +75,7 @@ npm.cmd start
 | 턴 종료 때 주가 계산식 | `server/game.js` 의 `updateStocks` |
 | 뉴스 적용 방식 | `server/game.js` 의 `drawNews` |
 | 월급·시작자금·턴 시간 | `server/game.js` 맨 위 상수 |
-| 세금·은행·행운카드 금액, 자동 굴림 여유 시간 | `server.js` 맨 위 `BANK_BONUS`, `TAX_RATE`, `CHANCE_*`, `AFTER_AUTO_ROLL_MS` |
+| 세금·은행·행운카드 금액, 자동 굴림 여유 시간 | `server.js` 맨 위 `BANK_CARDS`, `TAX_RATE`, `CHANCE_*`, `AFTER_AUTO_ROLL_MS` |
 | 사회복지기금 금액 | `server.js` 의 `resolveLanding` |
 | 황금열쇠 카드 확률·신규 카드 수치 | `server/game.js` 의 `goldenDeck`(weight) 와 맨 위 상수 |
 | 황금열쇠 카드 효과 코드 | `server/golden.js` |
