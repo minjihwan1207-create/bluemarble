@@ -274,6 +274,8 @@ function holdingStats(){
   return{rows,val,cost,unreal:val-cost,real:m?.stockRealized||0};
 }
 function renderStocks(){
+  const swapLock=state.pendingChoice?.action==="swap",sb=$("sellStock");   // 맞바꾸기 대상 선택 중에는 주식 매도 불가
+  if(sb){sb.disabled=swapLock;sb.title=swapLock?"주식 맞바꾸기 진행 중에는 팔 수 없어요":"";sb.classList.toggle("locked",swapLock);}
   const nb=$("newsBanner");
   if(!(busy&&nb.dataset.init)){const n=state.lastNews;nb.innerHTML=n?`${n.source==="periodic"?"📰 [정기 뉴스] ":"📰 "}<b>${esc(n.text)}</b><small>${esc(n.summary||"")}</small>`:"📰 아직 발표된 뉴스가 없습니다. 뉴스 칸에 도착하거나 3턴이 지나면 뉴스가 나옵니다.";nb.dataset.init="1";}
   const sel=$("stockSelect"),sig=state.stocks.map(s=>s.id+":"+s.name).join("|");
@@ -430,7 +432,10 @@ socket.on("joined",d=>{roomId=d.roomId;playerId=d.playerId;if(d.state){state=d.s
 socket.on("state",s=>{
   const prev=state,wasStarted=!!prev?.started;
   state=s;clockOffset=(s?.serverNow||Date.now())-Date.now();
-  if(prev&&prev.id===s.id){try{processEvents(prev,s);}catch(err){console.error("[CLIENT] 이벤트 처리 오류:",err);}}else initTracking(s);
+  const wasReset=!!(prev&&prev.gameOver&&!s.gameOver);   // 엔딩 후 대기실로 리셋된 상태
+  if(prev&&prev.id===s.id&&!wasReset){try{processEvents(prev,s);}catch(err){console.error("[CLIENT] 이벤트 처리 오류:",err);}}else initTracking(s);
+  if(!s.gameOver)endingShown=false;
+  if(s.gameOver&&s.results&&!endingShown){endingShown=true;endData={results:s.results,reason:s.endReason,winnerId:s.winnerId,goal:s.goalAssets};enqueue(async()=>{await wait(700);showEnding();});}   // 마지막 이동·카드 연출이 끝난 뒤 엔딩
   if(s.started){showScreen("game");if(!wasStarted)toast("게임이 시작되었습니다.");}else if(roomId)showScreen("lobby");
   try{render();}catch(err){console.error("[CLIENT] 화면 렌더링 오류:",err);}
 });
@@ -473,6 +478,24 @@ $("buyStock").onclick=()=>trade("buy");$("sellStock").onclick=()=>trade("sell");
 $("qtyHeld").onclick=()=>{const q=me()?.stocks?.[selectedStock]||0;if(!q){toast("이 종목은 보유 수량이 없습니다.");return;}$("stockQty").value=Math.min(q,1000);updateTradeInfo();};
 $("qtyMax").onclick=()=>{const st=state?.stocks[selectedStock],m=me();if(!st||!m)return;$("stockQty").value=Math.max(1,Math.min(1000,Math.floor(m.cash/st.price)));updateTradeInfo();};
 $("qty10").onclick=()=>{$("stockQty").value=10;updateTradeInfo();};
+/* ───────── 🏁 엔딩 화면: 승리자 · 최저 자산 · 전체 순위 · 대기실로 ───────── */
+let endingShown=false,endData=null;
+function showEnding(){
+  const d=endData;if(!d)return;const el=$("endingModal"),rs=d.results||[];
+  const win=rs.find(r=>r.id===d.winnerId),low=rs.length>=2?[...rs].sort((a,b)=>a.assets-b.assets||(b.rank-a.rank))[0]:null,showLow=low&&(!win||low.id!==win.id);
+  const reason=d.reason==="goal"?`🎯 목표 자산 ${goalText(d.goal)}을 가장 먼저 달성!`:d.reason==="last"?"마지막까지 살아남았어요!":d.reason==="none"?"모든 플레이어가 파산했어요":"게임 종료";
+  const detail=r=>r.bankrupt?"파산":`현금 ${money(r.cash)} · 도시 ${r.cities}${r.transports?` · 이동수단 ${r.transports}`:""} · 주식 ${money(r.stockValue)}`;
+  const dot=c=>`<i class="dot" style="background:${esc(c||"#fff")}"></i>`;
+  const winCard=win?`<div class="end-card win"><div class="end-crown">👑</div><div class="end-label">🏆 승리</div><div class="end-name">${dot(win.color)}${esc(win.name)}${win.id===playerId?" (나)":""}</div><div class="end-assets">${money(win.assets)}</div><div class="end-detail">${esc(detail(win))}</div><div class="end-reason">${esc(reason)}</div></div>`:`<div class="end-card"><div class="end-label">게임 종료</div><div class="end-reason">${esc(reason)}</div></div>`;
+  const lowCard=showLow?`<div class="end-card low"><div class="end-label">💸 최저 자산</div><div class="end-name">${dot(low.color)}${esc(low.name)}${low.id===playerId?" (나)":""}</div><div class="end-assets">${low.bankrupt?"파산":money(low.assets)}</div><div class="end-detail">${esc(detail(low))}</div></div>`:"";
+  const rows=rs.map(r=>`<div class="end-row ${r.id===d.winnerId?"first":""} ${showLow&&r.id===low.id?"last":""} ${r.id===playerId?"me":""}"><span class="rk">${r.id===d.winnerId?"🏆":r.rank}</span><span class="nm">${dot(r.color)}${esc(r.name)}${r.id===playerId?" (나)":""}</span><span class="as">${r.bankrupt?"파산":money(r.assets)}</span></div>`).join("");
+  const confetti=win?Array.from({length:26},(_,i)=>`<i style="left:${(i*37)%100}%;animation-delay:${(i%9)*.18}s;background:hsl(${(i*47)%360} 90% 60%)"></i>`).join(""):"";
+  el.innerHTML=`<div class="confetti">${confetti}</div><div class="end-box"><div class="end-title">🏁 게임 종료</div><div class="end-cards">${winCard}${lowCard}</div><div class="end-rank-title">최종 순위 (총자산)</div><div class="end-rank">${rows}</div><div class="end-btns"><button id="endLobbyBtn" class="primary">🏠 대기실로</button><button id="endCloseBtn" class="ghost">보드 보기</button></div></div>`;
+  el.classList.remove("hidden");Sound.play(win&&win.id===playerId?"salary":"card",.9);
+  $("endLobbyBtn").onclick=()=>{if(state?.gameOver)socket.emit("returnToLobby");el.classList.add("hidden");if(state&&!state.started)showScreen("lobby");};
+  $("endCloseBtn").onclick=()=>el.classList.add("hidden");
+}
+$("turnPill").addEventListener("click",()=>{if(state?.gameOver&&endData)showEnding();});
 // 보드 확대: 보드 가운데(버튼 제외)를 누르면 보드만 크게, ↩ 돌아가기로 복귀
 let zoomed=false;
 function setZoom(on){
